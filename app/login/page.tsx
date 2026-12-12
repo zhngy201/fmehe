@@ -32,8 +32,8 @@ export default function Login() {
     <div style={{ display: 'flex', justifyContent: 'center', marginTop: '10vh' }}>
       <div className="glass" style={{ padding: 40, width: 360, textAlign: 'center' }}>
         <h2 style={{ marginBottom: 24 }}>🔐 用户登录</h2>
-        <input className="glass" style={{ width: '100%', padding: '12px 16px', marginBottom: 16, color: '#fff' }} placeholder="请输入管理员账号" onChange={(e) => setUsername(e.target.value)} />
-        <input className="glass" type="password" style={{ width: '100%', padding: '12px 16px', marginBottom: 16, color: '#fff' }} placeholder="请输入管理员密码" onChange={(e) => setPassword(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleLogin()} />
+        <input className="glass" style={{ width: '100%', padding: '12px 16px', marginBottom: 16, color: '#fff' }} placeholder="请输入你的账号" onChange={(e) => setUsername(e.target.value)} />
+        <input className="glass" type="password" style={{ width: '100%', padding: '12px 16px', marginBottom: 16, color: '#fff' }} placeholder="请输入密码" onChange={(e) => setPassword(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleLogin()} />
         <button className="glass" style={{ width: '100%', padding: '12px', cursor: 'pointer', color: '#fff' }} onClick={handleLogin}>进入系统</button>
         {msg && <p style={{ color: '#ff7b7b', marginTop: 12 }}>{msg}</p>}
       </div>
