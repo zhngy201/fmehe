@@ -7,7 +7,7 @@ export const onRequestPost = async ({ env, request }) => {
 
   const key = `${Date.now()}-${file.name}`;
 
-  // 直接把 S3 客户端写在接口里，避免路径报错
+  // 直接把 S3 客户端写在接口里，避免跨目录报错
   const s3 = new S3Client({
     region: "auto",
     endpoint: env.S3_ENDPOINT,
