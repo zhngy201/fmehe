@@ -14,13 +14,18 @@ export default function Admin() {
   }, [router]);
 
   const submit = async () => {
+    if (!title || !content) { setMsg('❌ 标题和正文不能为空'); return; }
     const res = await fetchWithAuth('/api/posts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ title, content }),
     });
-    setMsg(res.ok ? '✅ 发布成功' : '❌ 发布失败：无权限');
-    if (res.ok) { setTitle(''); setContent(''); }
+    if (res.ok) {
+      setMsg('✅ 文章发布成功！可以在首页查看');
+      setTitle(''); setContent('');
+    } else {
+      setMsg('❌ 发布失败：无权限或网络错误');
+    }
   };
 
   const logout = () => {
@@ -31,13 +36,20 @@ export default function Admin() {
   return (
     <div className="glass" style={{ padding: 32, maxWidth: 720, margin: '0 auto' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-        <h2>📝 发文章</h2>
-        <button onClick={logout} style={{ background: 'none', border: 'none', color: '#ff7b7b', cursor: 'pointer' }}>退出登录</button>
+        <h2>📝 文章发布系统</h2>
+        <div>
+          <button onClick={() => router.push('/')} style={{ background: 'none', border: 'none', color: '#7cc4ff', cursor: 'pointer', marginRight: 16 }}>返回首页</button>
+          <button onClick={logout} style={{ background: 'none', border: 'none', color: '#ff7b7b', cursor: 'pointer' }}>退出登录</button>
+        </div>
       </div>
-      <input className="glass" style={{ width: '100%', padding: '12px 16px', marginBottom: 16, color: '#fff', background: 'rgba(255,255,255,0.06)' }} placeholder="标题" value={title} onChange={(e) => setTitle(e.target.value)} />
-      <textarea className="glass" style={{ width: '100%', padding: '12px 16px', minHeight: 200, color: '#fff', background: 'rgba(255,255,255,0.06)' }} placeholder="正文" value={content} onChange={(e) => setContent(e.target.value)} />
-      <button className="glass" style={{ marginTop: 16, padding: '12px 32px', cursor: 'pointer', color: '#fff' }} onClick={submit}>发布</button>
-      {msg && <p style={{ marginTop: 12 }}>{msg}</p>}
+      
+      <input className="glass" style={{ width: '100%', padding: '12px 16px', marginBottom: 16, color: '#fff', background: 'rgba(255,255,255,0.06)' }} placeholder="文章标题" value={title} onChange={(e) => setTitle(e.target.value)} />
+      <textarea className="glass" style={{ width: '100%', padding: '12px 16px', minHeight: 200, color: '#fff', background: 'rgba(255,255,255,0.06)' }} placeholder="在这里输入文章正文（支持 Markdown 格式）..." value={content} onChange={(e) => setContent(e.target.value)} />
+      
+      <div style={{ display: 'flex', alignItems: 'center', marginTop: 16 }}>
+        <button className="glass" style={{ padding: '12px 32px', cursor: 'pointer', color: '#fff' }} onClick={submit}>确认发布</button>
+        {msg && <p style={{ marginLeft: 16, color: msg.includes('✅') ? '#7cc4ff' : '#ff7b7b' }}>{msg}</p>}
+      </div>
     </div>
   );
 }

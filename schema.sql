@@ -11,7 +11,6 @@ CREATE TABLE IF NOT EXISTS files (
   r2_key TEXT NOT NULL,
   size INTEGER,
   mime TEXT,
-  url TEXT,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS users (
@@ -21,5 +20,4 @@ CREATE TABLE IF NOT EXISTS users (
   role TEXT DEFAULT 'user',
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
-INSERT OR IGNORE INTO users (username, password_hash, role) 
-VALUES ('admin', 'admin123', 'admin');
+INSERT OR IGNORE INTO users (username, password_hash, role) VALUES ('admin', 'admin123', 'admin');
