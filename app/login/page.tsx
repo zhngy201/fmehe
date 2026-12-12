@@ -40,3 +40,6 @@ export default function Login() {
     </div>
   );
 }
+<div style={{ marginTop: 10 }}>
+    <Link href="/appeal" style={{ color: '#ff7b7b', fontSize: '0.85rem' }}>账号被封禁？点此申诉</Link>
+</div>
