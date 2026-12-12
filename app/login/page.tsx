@@ -25,6 +25,9 @@ export default function Login() {
     }
   };
 
+    <div style={{ marginTop: 20, fontSize: '0.9rem' }}>
+        还没有账号？ <Link href="/register" style={{ color: '#7cc4ff' }}>立即注册</Link>
+    </div>
   return (
     <div style={{ display: 'flex', justifyContent: 'center', marginTop: '10vh' }}>
       <div className="glass" style={{ padding: 40, width: 360, textAlign: 'center' }}>

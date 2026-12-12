@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRef } from 'react';
 import { motion } from 'framer-motion';
 
-const navItems = [{ icon: '🏠', label: '首页', href: '/' }, { icon: '📦', label: '资源', href: '/#resources' }, { icon: '⬆️', label: '上传', href: '/#upload' }, { icon: '📝', label: '发文章', href: '/admin' }, { icon: '🔐', label: '登录', href: '/login' }];
+const navItems = [{ icon: '🏠', label: '首页', href: '/' }, { icon: '📦', label: '资源', href: '/#resources' }, { icon: '⬆️', label: '上传', href: '/#upload' }, { icon: '📝', label: '发文章', href: '/admin' }, { icon: '📝', label: '注册', href: '/register' }, { icon: '🔐', label: '登录', href: '/login' }];
 
 export default function Sidebar() {
   const pathname = usePathname(); const ref = useRef<HTMLElement>(null);
