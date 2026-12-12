@@ -6,4 +6,4 @@ pages_build_output_dir = "out"
 [[d1_databases]]
 binding = "DB"
 database_name = "glass-hub-db"
-database_id = "这里填你真实的D1_ID，本地测试可以随便填"
+database_id = "c6dbd551-4790-4cbe-9d07-a21e0534d766"
