@@ -31,7 +31,7 @@ export default function UploadZone() {
 
   return (
     <div className={'glass upload-zone ' + (dragging ? 'dragover' : '')} onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={(e) => { e.preventDefault(); setDragging(false); const file = e.dataTransfer.files[0]; if (file) upload(file); }} onClick={handleClick} style={{ cursor: 'pointer' }}>
-      <p style={{ fontSize: '1.2rem' }}>把文件拖到这里，或点击选择</p><p className="meta" style={{ marginTop: 8 }}>⚠️ 上传需管理员登录</p>
+      <p style={{ fontSize: '1.2rem' }}>把文件拖到这里，或点击选择</p><p className="meta" style={{ marginTop: 8 }}>⚠️ 上传需要登录</p>
       <input ref={inputRef} type="file" hidden onChange={(e) => { const file = e.target.files?.[0]; if (file) upload(file); }} />
       {progress > 0 && (<div className="progress-track"><div className="progress-bar" style={{ width: progress + '%' }} /></div>)}
       {message && <p style={{ marginTop: 12 }}>{message}</p>}
