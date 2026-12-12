@@ -5,43 +5,50 @@ import GlassCard from '@/components/GlassCard';
 import UploadZone from '@/components/UploadZone';
 
 export default function Home() {
-  const [posts, setPosts] = useState<any[]>([]);
+    const [posts, setPosts] = useState<any[]>([]);
+    const [files, setFiles] = useState<any[]>([]);
 
-  useEffect(() => {
-    fetch('/api/posts').then(res => res.json()).then(data => setPosts(data)).catch(() => {});
-  }, []);
+    useEffect(() => {
+        fetch('/api/posts').then(res => res.json()).then(data => setPosts(data)).catch(() => { });
+        fetch('/api/files').then(res => res.json()).then(data => setFiles(data)).catch(() => { });
+    }, []);
 
-  return (
-    <>
-      <section className="hero"><h1>Glass Hub</h1><p>液态玻璃 · 光影流转 · 资源随取</p></section>
-      
-      <section id="resources">
-        <h2 style={{ marginBottom: 8 }}>📄 最新文章</h2>
-        <p style={{ opacity: 0.6, marginBottom: 20, fontSize: '0.9rem' }}>这里展示管理员发布的文章和资源介绍</p>
-        <div className="grid">
-          {posts.length === 0 && (
-            <Link href="/admin">
-              <GlassCard>
-                <h3>暂无文章</h3>
-                <p className="meta">点击此处进入后台，发布第一篇文章</p>
-              </GlassCard>
-            </Link>
-          )}
-          {posts.map((p: any) => (
-            <GlassCard key={p.id}>
-              {p.cover && <img className="cover" src={p.cover} alt={p.title} />}
-              <h3>{p.title}</h3>
-              <p className="meta">{new Date(p.created_at).toLocaleDateString('zh-CN')}</p>
-            </GlassCard>
-          ))}
-        </div>
-      </section>
+    return (
+        <>
+            <section className="hero"><h1>Glass Hub</h1><p>液态玻璃 · 光影流转 · 资源随取</p></section>
 
-      <section id="upload" style={{ marginTop: 60 }}>
-        <h2 style={{ marginBottom: 8 }}>📦 文件上传区</h2>
-        <p style={{ opacity: 0.6, marginBottom: 20, fontSize: '0.9rem' }}>支持拖拽或点击上传，上传成功后文件将存入安全云端</p>
-        <UploadZone />
-      </section>
-    </>
-  );
+            <section id="resources">
+                <h2 style={{ marginBottom: 8 }}>📄 最新文章</h2>
+                <div className="grid">
+                    {posts.map((p: any) => (
+                        <GlassCard key={p.id}>
+                            <h3>{p.title}</h3>
+                            <p className="meta">{new Date(p.created_at).toLocaleDateString('zh-CN')}</p>
+                        </GlassCard>
+                    ))}
+                </div>
+            </section>
+
+            <section id="upload" style={{ marginTop: 60 }}>
+                <h2 style={{ marginBottom: 8 }}>📦 文件上传区</h2>
+                <UploadZone />
+            </section>
+
+            <section id="files" style={{ marginTop: 60, paddingBottom: 80 }}>
+                <h2 style={{ marginBottom: 8 }}>📁 已上传资源库</h2>
+                <div className="grid">
+                    {files.map((f: any) => (
+                        // ⚠️ 核心：用 a 标签包裹，指向我们刚写的代理下载接口
+                        <a key={f.id} href={`/api/download/${f.id}`} download>
+                            <GlassCard>
+                                <h3 style={{ wordBreak: 'break-all', color: '#7cc4ff' }}>📄 {f.name}</h3>
+                                <p className="meta">大小: {(f.size / 1024 / 1024).toFixed(2)} MB</p>
+                                <p className="meta">点击下载</p>
+                            </GlassCard>
+                        </a>
+                    ))}
+                </div>
+            </section>
+        </>
+    );
 }
