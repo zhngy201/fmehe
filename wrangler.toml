@@ -1,0 +1,13 @@
+name = "glass-hub"
+compatibility_date = "2024-12-01"
+compatibility_flags = ["nodejs_compat"]
+pages_build_output_dir = "out"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "glass-hub-db"
+database_id = "c6dbd551-4790-4cbe-9d07-a21e0534d766"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "glass-hub-files"

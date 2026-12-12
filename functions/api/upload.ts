@@ -1,37 +1,37 @@
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 
 export const onRequestPost = async ({ env, request }) => {
-  const form = await request.formData();
-  const file = form.get('file') as File;
-  if (!file) return new Response('no file', { status: 400 });
+    const form = await request.formData();
+    const file = form.get('file') as File;
+    if (!file) return new Response('no file', { status: 400 });
 
-  const key = `${Date.now()}-${file.name}`;
+    const key = `${Date.now()}-${file.name}`;
 
-  // ç›´æ¥æŠŠ S3 å®¢æˆ·ç«¯å†™åœ¨æ¥å£é‡Œï¼Œé¿å…è·¨ç›®å½•æŠ¥é”™
-  const s3 = new S3Client({
-    region: "auto",
-    endpoint: env.S3_ENDPOINT,
-    credentials: {
-      accessKeyId: env.S3_ACCESS_KEY_ID,
-      secretAccessKey: env.S3_SECRET_ACCESS_KEY,
-    },
-    forcePathStyle: true,
-  });
+    // Ö±½Ó°Ñ S3 ¿Í»§¶ËĞ´ÔÚ½Ó¿ÚÀï£¬±ÜÃâ¿çÄ¿Â¼±¨´í
+    const s3 = new S3Client({
+        region: "auto",
+        endpoint: env.S3_ENDPOINT,
+        credentials: {
+            accessKeyId: env.S3_ACCESS_KEY_ID,
+            secretAccessKey: env.S3_SECRET_ACCESS_KEY,
+        },
+        forcePathStyle: true,
+    });
 
-  try {
-    await s3.send(new PutObjectCommand({
-      Bucket: env.S3_BUCKET,
-      Key: key,
-      Body: file.stream(),
-      ContentType: file.type,
-    }));
+    try {
+        await s3.send(new PutObjectCommand({
+            Bucket: env.S3_BUCKET,
+            Key: key,
+            Body: file.stream(),
+            ContentType: file.type,
+        }));
 
-    await env.DB.prepare(
-      'INSERT INTO files (name, r2_key, size, mime) VALUES (?, ?, ?, ?)'
-    ).bind(file.name, key, file.size, file.type).run();
+        await env.DB.prepare(
+            'INSERT INTO files (name, r2_key, size, mime) VALUES (?, ?, ?, ?)'
+        ).bind(file.name, key, file.size, file.type).run();
 
-    return Response.json({ ok: true, key, name: file.name, size: file.size });
-  } catch (error: any) {
-    return new Response(JSON.stringify({ error: "ä¸Šä¼  B2 å¤±è´¥", details: error.message }), { status: 500 });
-  }
+        return Response.json({ ok: true, key, name: file.name, size: file.size });
+    } catch (error: any) {
+        return new Response(JSON.stringify({ error: "ÉÏ´« B2 Ê§°Ü", details: error.message }), { status: 500 });
+    }
 };
