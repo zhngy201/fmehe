@@ -25,20 +25,23 @@ export default function Home() {
             .catch(() => { });
     }, []);
 
-    // ⚠️ 核心修复：超级安全的时间格式化函数
-    const formatTime = (timeStr: string) => {
-        if (!timeStr) return '未知时间';
-        // 把数据库返回的空格替换成 T，让浏览器能正确识别
-        const safeStr = timeStr.replace(' ', 'T');
-        const date = new Date(safeStr);
+    // ⚠️ 暴力解析时间
+    const formatTime = (timeStr: any) => {
+        // 如果后端压根没传字段
+        if (!timeStr) return '刚刚';
 
-        // 如果解析出来是 Invalid Date（无效时间），就直接显示原始文本
-        if (isNaN(date.getTime())) return timeStr;
+        // 把时间转成字符串，如果带 T 就换回空格
+        let str = String(timeStr).replace('T', ' ').replace('Z', '');
 
-        return date.toLocaleString('zh-CN', {
-            year: 'numeric', month: '2-digit', day: '2-digit',
-            hour: '2-digit', minute: '2-digit'
-        });
+        // 暴力提取：抓取 "年-月-日 时:分:秒" 的数字组合
+        const match = str.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})[ ](\d{1,2}):(\d{1,2})/);
+
+        if (match) {
+            return `${match[1]}/${match[2]}/${match[3]} ${match[4]}:${match[5]}`;
+        }
+
+        // 如果连上面的都匹配不到，说明格式彻底废了，直接显示原始字符串
+        return str;
     };
 
     return (
