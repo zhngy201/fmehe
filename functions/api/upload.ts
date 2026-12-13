@@ -7,22 +7,18 @@ export const onRequestPost = async ({ env, request }) => {
 
     const key = `${Date.now()}-${file.name}`;
 
-    // 这里的值就是你写在环境变量里的
     const aws = new AwsClient({
-        accessKeyId: "005e608303e241400000000002",
-        secretAccessKey: "K005oRIPlmgdFGNoXHsYcdixrNUwFVk",
+        accessKeyId: "005e608303e241400000000003",
+        secretAccessKey: "K005d6yYcBkfuGbvb94hWHKBu9pjVGo",
         service: "s3",
         region: "auto",
     });
 
     const endpoint = "https://s3.us-east-005.backblazeb2.com";
     const bucket = "fmehe-b2";
-
-    // 拼接 B2 的直传 URL (Path-Style)
     const url = new URL(`${endpoint}/${bucket}/${key}`);
 
     try {
-        // 直接将文件流 PUT 给 B2
         const res = await aws.fetch(url.toString(), {
             method: "PUT",
             body: file,
@@ -34,7 +30,6 @@ export const onRequestPost = async ({ env, request }) => {
             throw new Error(`B2 拒绝: ${res.status} - ${errText}`);
         }
 
-        // 写入 D1 数据库
         await env.DB.prepare(
             'INSERT INTO files (name, r2_key, size, mime) VALUES (?, ?, ?, ?)'
         ).bind(file.name, key, file.size, file.type).run();

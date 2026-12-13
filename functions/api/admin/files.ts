@@ -4,14 +4,12 @@ export const onRequestDelete = async ({ env, request }) => {
     const { id } = await request.json();
     if (!id) return new Response('Missing ID', { status: 400 });
 
-    // 1. 查文件信息
     const file = await env.DB.prepare('SELECT r2_key FROM files WHERE id = ?').bind(id).first() as any;
     if (!file) return new Response('文件不存在', { status: 404 });
 
-    // 2. 使用 aws4fetch 删除 B2 云端大文件
     const aws = new AwsClient({
-        accessKeyId: "005e608303e241400000000002",
-        secretAccessKey: "K005oRIPlmgdFGNoXHsYcdixrNUwFVk",
+        accessKeyId: "005e608303e241400000000003",
+        secretAccessKey: "K005d6yYcBkfuGbvb94hWHKBu9pjVGo",
         service: "s3",
         region: "auto",
     });
@@ -22,7 +20,6 @@ export const onRequestDelete = async ({ env, request }) => {
 
     try {
         const res = await aws.fetch(url.toString(), { method: "DELETE" });
-        // 如果 B2 报错但文件确实不存在了，也放行
         if (!res.ok && res.status !== 404) {
             console.error("B2 删除失败:", await res.text());
         }
@@ -30,7 +27,6 @@ export const onRequestDelete = async ({ env, request }) => {
         console.error("B2 请求异常", e);
     }
 
-    // 3. 删除数据库记录
     await env.DB.prepare('DELETE FROM files WHERE id = ?').bind(id).run();
     return Response.json({ ok: true });
 };
