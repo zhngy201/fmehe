@@ -6,7 +6,6 @@ export default function Admin() {
     const router = useRouter();
     const [activeTab, setActiveTab] = useState<'posts' | 'files' | 'users' | 'appeals' | 'announce'>('posts');
 
-    // 核心：Tab 数组在这里
     const tabs = [
         { id: 'posts', label: '📝 文章管理' },
         { id: 'files', label: '📁 文件管理' },
@@ -15,24 +14,19 @@ export default function Admin() {
         { id: 'announce', label: '📢 公告设置', adminOnly: true },
     ];
 
-    // 发文章
     const [title, setTitle] = useState('');
     const [content, setContent] = useState('');
     const [msg, setMsg] = useState('');
-
-    // 数据列表
     const [posts, setPosts] = useState<any[]>([]);
     const [files, setFiles] = useState<any[]>([]);
     const [users, setUsers] = useState<any[]>([]);
     const [appeals, setAppeals] = useState<any[]>([]);
-
-    // 状态
     const [myId, setMyId] = useState<number | null>(null);
     const [myRole, setMyRole] = useState('');
     const [banDays, setBanDays] = useState<{ [key: number]: number }>({});
 
-    // 公告
     const [noticeText, setNoticeText] = useState('');
+    const [currentNotice, setCurrentNotice] = useState('');
 
     useEffect(() => {
         const token = localStorage.getItem('token');
@@ -48,14 +42,17 @@ export default function Admin() {
         const token = localStorage.getItem('token');
         const headers = { 'Authorization': `Bearer ${token}` };
 
-        fetch('/api/posts').then(r => r.json()).then(d => setPosts(d));
-        fetch('/api/files').then(r => r.json()).then(d => setFiles(d));
+        fetch('/api/posts').then(r => r.json()).then(d => { if (Array.isArray(d)) setPosts(d); });
+        fetch('/api/files').then(r => r.json()).then(d => { if (Array.isArray(d)) setFiles(d); });
 
         const uRes = await fetch('/api/admin/users', { headers });
-        if (uRes.ok) setUsers(await uRes.json());
+        if (uRes.ok) { const d = await uRes.json(); if (Array.isArray(d)) setUsers(d); }
 
         const aRes = await fetch('/api/admin/appeals', { headers });
-        if (aRes.ok) setAppeals(await aRes.json());
+        if (aRes.ok) { const d = await aRes.json(); if (Array.isArray(d)) setAppeals(d); }
+
+        const nRes = await fetch('/api/announcement');
+        if (nRes.ok) { const d = await nRes.json(); if (d && d.content) setCurrentNotice(d.content); }
     };
 
     const submitPost = async () => {
@@ -73,7 +70,7 @@ export default function Admin() {
 
     const handleUserAction = async (targetUserId: number, action: string) => {
         const token = localStorage.getItem('token');
-        const days = banDays[targetUserId] || 1; // 默认封1天
+        const days = banDays[targetUserId] || 1;
         await fetch('/api/admin/users', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
@@ -102,6 +99,7 @@ export default function Admin() {
         });
         alert('✅ 公告已发布！');
         setNoticeText('');
+        refreshData();
     };
 
     return (
@@ -130,6 +128,17 @@ export default function Admin() {
                 </>
             )}
 
+            {activeTab === 'files' && (
+                <ul>
+                    {files.map(f => (
+                        <li key={f.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
+                            <span>📄 {f.name}</span>
+                            <button onClick={() => fetch('/api/admin/files', { method: 'DELETE', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${localStorage.getItem('token')}` }, body: JSON.stringify({ id: f.id }) }).then(refreshData)} style={{ background: 'none', border: 'none', color: '#ff7b7b', cursor: 'pointer' }}>删除</button>
+                        </li>
+                    ))}
+                </ul>
+            )}
+
             {activeTab === 'users' && (
                 <table style={{ width: '100%', textAlign: 'left', borderCollapse: 'collapse' }}>
                     <thead><tr style={{ borderBottom: '1px solid rgba(255,255,255,0.2)' }}><th>账号</th><th>身份</th><th>状态</th><th>操作</th></tr></thead>
@@ -138,9 +147,7 @@ export default function Admin() {
                             <tr key={u.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
                                 <td style={{ padding: 10 }}>{u.username} {u.id === myId && '(我)'}</td>
                                 <td>{u.role === 'admin' ? '👑 管理员' : '普通用户'}</td>
-                                <td style={{ color: u.status === 'banned' ? '#ff7b7b' : '#7cc4ff' }}>
-                                    {u.status === 'banned' ? `已封禁 (至: ${u.banned_until ? new Date(u.banned_until).toLocaleString() : '永久'})` : '正常'}
-                                </td>
+                                <td style={{ color: u.status === 'banned' ? '#ff7b7b' : '#7cc4ff' }}>{u.status === 'banned' ? '已封禁' : '正常'}</td>
                                 <td style={{ display: 'flex', gap: 8, padding: 10 }}>
                                     {u.id !== myId && (
                                         <>
@@ -153,10 +160,7 @@ export default function Admin() {
                                                     <button className="glass" onClick={() => handleUserAction(u.id, 'ban')}>封禁</button>
                                                 </div>
                                             }
-                                            <button className="glass" onClick={() => handleUserAction(u.id, u.role === 'admin' ? 'demote' : 'promote')}>
-                                                {u.role === 'admin' ? '降权' : '提权'}
-                                            </button>
-                                            <button className="glass" style={{ color: '#ff7b7b' }} onClick={() => handleUserAction(u.id, 'delete')}>删除</button>
+                                            <button className="glass" onClick={() => handleUserAction(u.id, u.role === 'admin' ? 'demote' : 'promote')}>{u.role === 'admin' ? '降权' : '提权'}</button>
                                         </>
                                     )}
                                 </td>
@@ -183,21 +187,12 @@ export default function Admin() {
             )}
 
             {activeTab === 'announce' && (
-                <div className="glass" style={{ padding: 24 }}>
-                    <h3 style={{ marginBottom: 16 }}>📢 发布系统公告</h3>
-                    <textarea
-                        className="glass"
-                        value={noticeText}
-                        onChange={(e) => setNoticeText(e.target.value)}
-                        placeholder="输入新公告内容...发布后将覆盖旧公告"
-                        style={{ width: '100%', height: 120, color: '#fff', padding: 12, borderRadius: 12 }}
-                    />
-                    <button
-                        className="glass"
-                        style={{ marginTop: 16, padding: '10px 24px', cursor: 'pointer', color: '#7cc4ff', fontWeight: 'bold' }}
-                        onClick={updateNotice}
-                    >
-                        发布新公告
-                    </button>
+                <div>
+                    <p style={{ marginBottom: 8 }}>当前公告：{currentNotice || '暂无公告'}</p>
+                    <textarea className="glass" value={noticeText} onChange={(e) => setNoticeText(e.target.value)} placeholder="输入新公告内容...发布后将覆盖旧公告" style={{ width: '100%', height: 100, color: '#fff', padding: 10 }} />
+                    <button className="glass" style={{ marginTop: 10, padding: '10px 24px', cursor: 'pointer' }} onClick={updateNotice}>发布新公告</button>
                 </div>
             )}
+        </div>
+    );
+}
