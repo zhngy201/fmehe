@@ -15,8 +15,11 @@ export const onRequest = async (context) => {
     }
 
     const protectedPaths = ['/api/posts', '/api/upload', '/api/admin', '/api/appeal'];
-    // ⚠️ 修复：去掉了 request.method !== 'GET'，让所有写操作和 admin 的 GET 请求都要鉴权
-    const needsAuth = protectedPaths.some(p => url.pathname.startsWith(p));
+
+    // ⚠️ 核心修复：如果是 GET 请求，且不是 admin 接口，就直接放行！
+    // 也就是：任何人（包括未登录的游客）都可以看文章、看文件、看公告。
+    const isPublicGet = request.method === 'GET' && !url.pathname.startsWith('/api/admin');
+    const needsAuth = protectedPaths.some(p => url.pathname.startsWith(p)) && !isPublicGet;
 
     if (needsAuth) {
         const authHeader = request.headers.get('Authorization');
@@ -42,13 +45,11 @@ export const onRequest = async (context) => {
                 }
             }
 
-            // 只要是 /api/admin 开头的请求，哪怕你是 GET 查列表，也必须是管理员！
             if (url.pathname.startsWith('/api/admin') && user.role !== 'admin') {
                 return new Response(JSON.stringify({ error: '无管理员权限' }), { status: 403 });
             }
-
         } catch (e) {
-            return new Response(JSON.stringify({ error: 'Token 无效或已过期，请重新登录' }), { status: 401 });
+            return new Response(JSON.stringify({ error: 'Token 无效或已过期' }), { status: 401 });
         }
     }
 

@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import GlassCard from '@/components/GlassCard';
 import UploadZone from '@/components/UploadZone';
 
@@ -9,9 +10,20 @@ export default function Home() {
     const [notice, setNotice] = useState('');
 
     useEffect(() => {
-        fetch('/api/posts').then(res => res.json()).then(data => setPosts(data)).catch(() => { });
-        fetch('/api/files').then(res => res.json()).then(data => setFiles(data)).catch(() => { });
-        fetch('/api/announcement').then(res => res.json()).then(data => setNotice(data.content)).catch(() => { });
+        fetch('/api/posts')
+            .then(res => res.json())
+            .then(data => { if (Array.isArray(data)) setPosts(data); })
+            .catch(() => { });
+
+        fetch('/api/files')
+            .then(res => res.json())
+            .then(data => { if (Array.isArray(data)) setFiles(data); })
+            .catch(() => { });
+
+        fetch('/api/announcement')
+            .then(res => res.json())
+            .then(data => setNotice(data.content || ''))
+            .catch(() => { });
     }, []);
 
     return (
