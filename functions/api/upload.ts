@@ -7,13 +7,15 @@ export const onRequestPost = async ({ env, request }) => {
 
     const key = `${Date.now()}-${file.name}`;
 
+    // ⚠️ 你最新生成的 Key ID 和 App Key 直接贴在这里（不要有空格）
     const aws = new AwsClient({
-        accessKeyId: "005e608303e241400000000003",
+        accessKeyId: "005e608303e24140000000003",
         secretAccessKey: "K005d6yYcBkfuGbvb94hWHKBu9pjVGo",
         service: "s3",
         region: "auto",
     });
 
+    // ⚠️ 下面这行改成你 B2 后台看到的 URL，不要带斜杠
     const endpoint = "https://s3.us-east-005.backblazeb2.com";
     const bucket = "fmehe-b2";
     const url = new URL(`${endpoint}/${bucket}/${key}`);
