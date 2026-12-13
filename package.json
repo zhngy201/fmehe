@@ -9,7 +9,7 @@
     "deploy": "wrangler pages deploy out"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.700.0",
+    "aws4fetch": "^1.0.20",
     "@tsparticles/react": "^3.0.0",
     "@tsparticles/slim": "^3.0.0",
     "framer-motion": "^11.0.0",
