@@ -14,12 +14,15 @@ export const onRequest = async (context) => {
         });
     }
 
-    const protectedPaths = ['/api/posts', '/api/upload', '/api/admin'];
-    const needsAuth = protectedPaths.some(p => url.pathname.startsWith(p)) && request.method !== 'GET';
+    const protectedPaths = ['/api/posts', '/api/upload', '/api/admin', '/api/appeal'];
+    // ⚠️ 修复：去掉了 request.method !== 'GET'，让所有写操作和 admin 的 GET 请求都要鉴权
+    const needsAuth = protectedPaths.some(p => url.pathname.startsWith(p));
 
     if (needsAuth) {
         const authHeader = request.headers.get('Authorization');
-        if (!authHeader || !authHeader.startsWith('Bearer ')) return new Response(JSON.stringify({ error: '未登录' }), { status: 401 });
+        if (!authHeader || !authHeader.startsWith('Bearer ')) {
+            return new Response(JSON.stringify({ error: '未登录' }), { status: 401 });
+        }
 
         const token = authHeader.split(' ')[1];
         try {
@@ -30,24 +33,22 @@ export const onRequest = async (context) => {
 
             if (!user) return new Response(JSON.stringify({ error: '用户不存在' }), { status: 401 });
 
-            // 处理封禁逻辑
             if (user.status === 'banned') {
-                // 如果设置了时间且已到期，自动解封
                 if (user.banned_until > 0 && user.banned_until < Date.now()) {
                     await env.DB.prepare("UPDATE users SET status = 'active', banned_until = 0 WHERE id = ?").bind(payload.id).run();
                 } else {
-                    // 仍在封禁中
                     const untilStr = user.banned_until === 0 ? '永久' : new Date(user.banned_until).toLocaleString();
                     return new Response(JSON.stringify({ error: `账号已被封禁至：${untilStr}` }), { status: 403 });
                 }
             }
 
+            // 只要是 /api/admin 开头的请求，哪怕你是 GET 查列表，也必须是管理员！
             if (url.pathname.startsWith('/api/admin') && user.role !== 'admin') {
                 return new Response(JSON.stringify({ error: '无管理员权限' }), { status: 403 });
             }
 
         } catch (e) {
-            return new Response(JSON.stringify({ error: 'Token 无效' }), { status: 401 });
+            return new Response(JSON.stringify({ error: 'Token 无效或已过期，请重新登录' }), { status: 401 });
         }
     }
 

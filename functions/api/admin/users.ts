@@ -1,3 +1,15 @@
+export const onRequestGet = async ({ env }) => {
+    try {
+        const { results } = await env.DB.prepare(
+            'SELECT id, username, role, status, banned_until, created_at FROM users ORDER BY created_at DESC'
+        ).all();
+        return Response.json(results);
+    } catch (error: any) {
+        // 如果查询报错，说明缺字段，给前端返回空数组并附带错误信息
+        return Response.json({ error: '数据库查询失败，请检查是否添加了 banned_until 字段' });
+    }
+};
+
 export const onRequestPost = async ({ env, request }) => {
     const { targetUserId, action, currentUserId, banDays } = await request.json();
     if (targetUserId === currentUserId) return new Response(JSON.stringify({ error: '不能对自己操作' }), { status: 400 });
