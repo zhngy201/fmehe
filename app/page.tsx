@@ -1,13 +1,12 @@
 'use client';
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
 import GlassCard from '@/components/GlassCard';
 import UploadZone from '@/components/UploadZone';
 
 export default function Home() {
     const [posts, setPosts] = useState<any[]>([]);
     const [files, setFiles] = useState<any[]>([]);
-    const [notice, setNotice] = useState<any>(null); // 改成对象，用来存内容和时间
+    const [notice, setNotice] = useState<any>(null);
 
     useEffect(() => {
         fetch('/api/posts')
@@ -26,10 +25,16 @@ export default function Home() {
             .catch(() => { });
     }, []);
 
-    // 格式化时间的工具函数
+    // ⚠️ 核心修复：超级安全的时间格式化函数
     const formatTime = (timeStr: string) => {
-        if (!timeStr) return '';
-        const date = new Date(timeStr);
+        if (!timeStr) return '未知时间';
+        // 把数据库返回的空格替换成 T，让浏览器能正确识别
+        const safeStr = timeStr.replace(' ', 'T');
+        const date = new Date(safeStr);
+
+        // 如果解析出来是 Invalid Date（无效时间），就直接显示原始文本
+        if (isNaN(date.getTime())) return timeStr;
+
         return date.toLocaleString('zh-CN', {
             year: 'numeric', month: '2-digit', day: '2-digit',
             hour: '2-digit', minute: '2-digit'
@@ -40,7 +45,6 @@ export default function Home() {
         <>
             <section className="hero"><h1>Glass Hub</h1><p>液态玻璃 · 光影流转 · 资源随取</p></section>
 
-            {/* 公告展示区 */}
             {notice && (
                 <div className="glass" style={{ padding: '16px 24px', marginBottom: 40, borderLeft: '4px solid #7cc4ff', background: 'rgba(124, 196, 255, 0.1)' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
@@ -60,7 +64,7 @@ export default function Home() {
                         <GlassCard key={p.id}>
                             <h3>{p.title}</h3>
                             <p className="meta" style={{ color: '#b8a9ff', fontSize: '0.85rem', marginTop: 8 }}>
-                                🕒 {formatTime(p.created_at)}
+                                🕒 发布于: {formatTime(p.created_at)}
                             </p>
                         </GlassCard>
                     ))}
@@ -83,7 +87,7 @@ export default function Home() {
                                     大小: {(f.size / 1024 / 1024).toFixed(2)} MB
                                 </p>
                                 <p className="meta" style={{ color: '#b8a9ff', fontSize: '0.85rem' }}>
-                                    🕒 {formatTime(f.created_at)}
+                                    🕒 上传于: {formatTime(f.created_at)}
                                 </p>
                             </GlassCard>
                         </a>
