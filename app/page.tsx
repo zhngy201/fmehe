@@ -7,7 +7,7 @@ import UploadZone from '@/components/UploadZone';
 export default function Home() {
     const [posts, setPosts] = useState<any[]>([]);
     const [files, setFiles] = useState<any[]>([]);
-    const [notice, setNotice] = useState('');
+    const [notice, setNotice] = useState<any>(null); // 改成对象，用来存内容和时间
 
     useEffect(() => {
         fetch('/api/posts')
@@ -22,17 +22,34 @@ export default function Home() {
 
         fetch('/api/announcement')
             .then(res => res.json())
-            .then(data => setNotice(data.content || ''))
+            .then(data => { if (data && data.content) setNotice(data); })
             .catch(() => { });
     }, []);
+
+    // 格式化时间的工具函数
+    const formatTime = (timeStr: string) => {
+        if (!timeStr) return '';
+        const date = new Date(timeStr);
+        return date.toLocaleString('zh-CN', {
+            year: 'numeric', month: '2-digit', day: '2-digit',
+            hour: '2-digit', minute: '2-digit'
+        });
+    };
 
     return (
         <>
             <section className="hero"><h1>Glass Hub</h1><p>液态玻璃 · 光影流转 · 资源随取</p></section>
 
+            {/* 公告展示区 */}
             {notice && (
-                <div className="glass" style={{ padding: '16px 24px', marginBottom: 20, borderLeft: '4px solid #7cc4ff', color: '#fff', background: 'rgba(124, 196, 255, 0.1)' }}>
-                    📢 <strong>系统公告：</strong> {notice}
+                <div className="glass" style={{ padding: '16px 24px', marginBottom: 40, borderLeft: '4px solid #7cc4ff', background: 'rgba(124, 196, 255, 0.1)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                        <h3 style={{ color: '#7cc4ff', margin: 0 }}>📢 系统公告</h3>
+                        <span style={{ fontSize: '0.85rem', color: '#b8a9ff' }}>
+                            发布于: {formatTime(notice.created_at)}
+                        </span>
+                    </div>
+                    <p style={{ color: '#fff', fontSize: '1rem', lineHeight: 1.5 }}>{notice.content}</p>
                 </div>
             )}
 
@@ -42,7 +59,9 @@ export default function Home() {
                     {posts.map((p: any) => (
                         <GlassCard key={p.id}>
                             <h3>{p.title}</h3>
-                            <p className="meta">{new Date(p.created_at).toLocaleDateString('zh-CN')}</p>
+                            <p className="meta" style={{ color: '#b8a9ff', fontSize: '0.85rem', marginTop: 8 }}>
+                                🕒 {formatTime(p.created_at)}
+                            </p>
                         </GlassCard>
                     ))}
                 </div>
@@ -60,7 +79,12 @@ export default function Home() {
                         <a key={f.id} href={`/api/download/${f.id}`} download>
                             <GlassCard>
                                 <h3 style={{ wordBreak: 'break-all', color: '#7cc4ff' }}>📄 {f.name}</h3>
-                                <p className="meta">大小: {(f.size / 1024 / 1024).toFixed(2)} MB</p>
+                                <p className="meta" style={{ marginTop: 8 }}>
+                                    大小: {(f.size / 1024 / 1024).toFixed(2)} MB
+                                </p>
+                                <p className="meta" style={{ color: '#b8a9ff', fontSize: '0.85rem' }}>
+                                    🕒 {formatTime(f.created_at)}
+                                </p>
                             </GlassCard>
                         </a>
                     ))}

@@ -93,13 +93,15 @@ export default function Admin() {
     };
 
     const updateNotice = async () => {
+        if (!noticeText) { alert('公告内容不能为空'); return; }
         const token = localStorage.getItem('token');
         await fetch('/api/admin/announcement', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
             body: JSON.stringify({ content: noticeText })
         });
-        alert('公告已更新！');
+        alert('✅ 公告已发布！');
+        setNoticeText('');
     };
 
     return (
@@ -181,11 +183,21 @@ export default function Admin() {
             )}
 
             {activeTab === 'announce' && (
-                <div>
-                    <textarea className="glass" value={noticeText} onChange={(e) => setNoticeText(e.target.value)} placeholder="输入新公告内容..." style={{ width: '100%', height: 100, color: '#fff', padding: 10 }} />
-                    <button className="glass" style={{ marginTop: 10, padding: '10px 24px' }} onClick={updateNotice}>发布公告</button>
+                <div className="glass" style={{ padding: 24 }}>
+                    <h3 style={{ marginBottom: 16 }}>📢 发布系统公告</h3>
+                    <textarea
+                        className="glass"
+                        value={noticeText}
+                        onChange={(e) => setNoticeText(e.target.value)}
+                        placeholder="输入新公告内容...发布后将覆盖旧公告"
+                        style={{ width: '100%', height: 120, color: '#fff', padding: 12, borderRadius: 12 }}
+                    />
+                    <button
+                        className="glass"
+                        style={{ marginTop: 16, padding: '10px 24px', cursor: 'pointer', color: '#7cc4ff', fontWeight: 'bold' }}
+                        onClick={updateNotice}
+                    >
+                        发布新公告
+                    </button>
                 </div>
             )}
-        </div>
-    );
-}
