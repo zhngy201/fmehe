@@ -47,7 +47,7 @@ export default function Admin() {
     const ar = await fetch('/api/admin/appeals', { headers });
     if (ar.ok) setAppeals(await ar.json());
 
-    const nr = await fetch('/api/announcement/history');
+    const nr = await fetch('/api/ann/history');
     if (nr.ok) setAnnouncements(await nr.json());
   };
 
