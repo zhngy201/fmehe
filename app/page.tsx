@@ -6,7 +6,9 @@ import UploadZone from '@/components/UploadZone';
 export default function Home() {
   const [posts, setPosts] = useState<any[]>([]);
   const [files, setFiles] = useState<any[]>([]);
-  const [notice, setNotice] = useState<any>(null);
+  const [notices, setNotices] = useState<any[]>([]);
+  const [folders, setFolders] = useState<string[]>([]);
+  const [currentFolder, setCurrentFolder] = useState<string>('全部');
   const [downloadingId, setDownloadingId] = useState<number | null>(null);
   const [previewFile, setPreviewFile] = useState<any | null>(null);
   const [previewType, setPreviewType] = useState<'image' | 'video' | 'text' | 'other'>('other');
@@ -20,12 +22,18 @@ export default function Home() {
 
     fetch('/api/files')
       .then(r => r.json())
-      .then(d => { if (Array.isArray(d)) setFiles(d); })
+      .then(d => {
+        if (Array.isArray(d)) {
+          setFiles(d);
+          const fs = Array.from(new Set(d.map((x: any) => x.folder || '根目录')));
+          setFolders(fs);
+        }
+      })
       .catch(() => {});
 
     fetch('/api/announcement')
       .then(r => r.json())
-      .then(d => { if (d && d.content) setNotice(d); })
+      .then(d => { if (Array.isArray(d)) setNotices(d); })
       .catch(() => {});
   }, []);
 
@@ -53,7 +61,7 @@ export default function Home() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = f.name;
+      a.download = f.display_name || f.name;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -66,7 +74,8 @@ export default function Home() {
   };
 
   const handlePreview = async (f: any) => {
-    const kind = getKind(f.name);
+    const name = f.display_name || f.name;
+    const kind = getKind(name);
     setPreviewFile(f);
     setPreviewType(kind);
     setTextContent('');
@@ -87,6 +96,11 @@ export default function Home() {
     setTextContent('');
   };
 
+  const visibleFiles =
+    currentFolder === '全部'
+      ? files
+      : files.filter(f => (f.folder || '根目录') === currentFolder);
+
   return (
     <>
       <section className="hero">
@@ -95,26 +109,26 @@ export default function Home() {
       </section>
 
       {notices.length > 0 && (
-  <div
-    className="glass"
-    style={{
-      padding: '12px 0',
-      marginBottom: 40,
-      borderLeft: '4px solid #7cc4ff',
-      background: 'rgba(124, 196, 255, 0.1)',
-      overflow: 'hidden',
-    }}
-  >
-    <div className="announcement-marquee">
-      {notices.map((n: any) => (
-        <span key={n.id} style={{ marginRight: 60, color: '#fff' }}>
-          📢 {n.title ? `【${n.title}】` : ''}
-          {n.content}
-        </span>
-      ))}
-    </div>
-  </div>
-)}
+        <div
+          className="glass"
+          style={{
+            padding: '12px 0',
+            marginBottom: 40,
+            borderLeft: '4px solid #7cc4ff',
+            background: 'rgba(124, 196, 255, 0.1)',
+            overflow: 'hidden',
+          }}
+        >
+          <div className="announcement-marquee">
+            {notices.map((n: any) => (
+              <span key={n.id} style={{ marginRight: 60, color: '#fff' }}>
+                📢 {n.title ? `【${n.title}】` : ''}
+                {n.content}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       <section id="resources">
         <h2 style={{ marginBottom: 8 }}>📄 最新文章</h2>
@@ -125,6 +139,11 @@ export default function Home() {
               <p className="meta" style={{ color: '#b8a9ff', fontSize: '0.85rem', marginTop: 8 }}>
                 🕒 {formatTime(p.created_at)}
               </p>
+              {p.book_id && (
+                <p className="meta" style={{ marginTop: 6, color: '#7cc4ff' }}>
+                  📘 所属册子：{p.book_id}
+                </p>
+              )}
             </GlassCard>
           ))}
         </div>
@@ -137,10 +156,46 @@ export default function Home() {
 
       <section id="files" style={{ marginTop: 60, paddingBottom: 80 }}>
         <h2 style={{ marginBottom: 8 }}>📁 已上传资源库</h2>
+
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 20 }}>
+          <button
+            type="button"
+            onClick={() => setCurrentFolder('全部')}
+            className="glass"
+            style={{
+              padding: '6px 14px',
+              borderRadius: 999,
+              color: currentFolder === '全部' ? '#7cc4ff' : '#fff',
+              cursor: 'pointer',
+            }}
+          >
+            全部
+          </button>
+
+          {folders.map(folder => (
+            <button
+              key={folder}
+              type="button"
+              onClick={() => setCurrentFolder(folder)}
+              className="glass"
+              style={{
+                padding: '6px 14px',
+                borderRadius: 999,
+                color: currentFolder === folder ? '#7cc4ff' : '#fff',
+                cursor: 'pointer',
+              }}
+            >
+              📂 {folder}
+            </button>
+          ))}
+        </div>
+
         <div className="grid">
-          {files.map((f: any) => (
+          {visibleFiles.map((f: any) => (
             <GlassCard key={f.id}>
-              <h3 style={{ wordBreak: 'break-all', color: '#7cc4ff' }}>📄 {f.name}</h3>
+              <h3 style={{ wordBreak: 'break-all', color: '#7cc4ff' }}>
+                📄 {f.display_name || f.name}
+              </h3>
               <p className="meta" style={{ marginTop: 8 }}>
                 大小: {(f.size / 1024 / 1024).toFixed(2)} MB
               </p>
@@ -213,17 +268,9 @@ export default function Home() {
               borderRadius: 24,
             }}
           >
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: 12,
-                marginBottom: 14,
-              }}
-            >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 14 }}>
               <h3 style={{ margin: 0, wordBreak: 'break-all', color: '#7cc4ff' }}>
-                👁 {previewFile.name}
+                👁 {previewFile.display_name || previewFile.name}
               </h3>
               <button
                 type="button"
@@ -255,13 +302,7 @@ export default function Home() {
               <video
                 src={`/api/download?id=${previewFile.id}`}
                 controls
-                style={{
-                  width: '100%',
-                  borderRadius: 14,
-                  display: 'block',
-                  maxHeight: '70vh',
-                  background: '#000',
-                }}
+                style={{ width: '100%', borderRadius: 14, display: 'block', maxHeight: '70vh', background: '#000' }}
               />
             )}
 
@@ -292,12 +333,7 @@ export default function Home() {
                     type="button"
                     className="glass"
                     onClick={() => handleDownload(previewFile)}
-                    style={{
-                      padding: '10px 24px',
-                      borderRadius: 999,
-                      color: '#fff',
-                      cursor: 'pointer',
-                    }}
+                    style={{ padding: '10px 24px', borderRadius: 999, color: '#fff', cursor: 'pointer' }}
                   >
                     ⬇️ 立即下载
                   </button>
