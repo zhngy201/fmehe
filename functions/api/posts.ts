@@ -16,23 +16,16 @@ export const onRequestGet = async ({ env, request }) => {
     const { results } = await env.DB.prepare(sql).bind(...params).all();
     return Response.json(results || []);
   } catch (e: any) {
-    return new Response(
-      JSON.stringify({ error: '读取文章失败', message: e.message }),
-      { status: 500, headers: { 'Content-Type': 'application/json' } }
-    );
+    return Response.json({ error: '读取文章失败', message: e.message }, { status: 500 });
   }
 };
 
 export const onRequestPost = async ({ env, request }) => {
   try {
-    const { title, content, cover, book_id, password, sort_order } =
-      await request.json();
+    const { title, content, cover, book_id, password, sort_order } = await request.json();
 
     if (!title || !content) {
-      return new Response(
-        JSON.stringify({ error: 'title & content required' }),
-        { status: 400, headers: { 'Content-Type': 'application/json' } }
-      );
+      return Response.json({ error: '标题和正文不能为空' }, { status: 400 });
     }
 
     const exist = await env.DB.prepare(
@@ -42,10 +35,7 @@ export const onRequestPost = async ({ env, request }) => {
       .first();
 
     if (exist) {
-      return new Response(
-        JSON.stringify({ error: '请勿重复发布相同文章' }),
-        { status: 400, headers: { 'Content-Type': 'application/json' } }
-      );
+      return Response.json({ error: '请勿重复发布相同文章' }, { status: 400 });
     }
 
     await env.DB.prepare(
@@ -63,13 +53,6 @@ export const onRequestPost = async ({ env, request }) => {
 
     return Response.json({ ok: true });
   } catch (e: any) {
-    return new Response(
-      JSON.stringify({
-        error: '发布文章异常',
-        message: e.message,
-        stack: e.stack,
-      }),
-      { status: 500, headers: { 'Content-Type': 'application/json' } }
-    );
+    return Response.json({ error: '发布失败', message: e.message }, { status: 500 });
   }
 };
