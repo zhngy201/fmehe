@@ -274,28 +274,36 @@ export default function Admin() {
 
           <ul style={{ marginTop: 16 }}>
             {files.map(f => (
-              <li key={f.id} style={{ padding: 12, borderBottom: '1px solid rgba(255,255,255,.08)' }}>
-                <div>📄 {f.name}</div>
-                <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-                  <input
-                    className="glass"
-                    defaultValue={f.display_name || f.name}
-                    placeholder="展示名称"
-                    onBlur={e => saveFile(f.id, e.target.value, f.folder || '根目录')}
-                    style={{ padding: 8, color: '#fff' }}
-                  />
-                  <input
-                    className="glass"
-                    defaultValue={f.folder || '根目录'}
-                    placeholder="文件夹"
-                    onBlur={e => saveFile(f.id, f.display_name || f.name, e.target.value)}
-                    style={{ padding: 8, color: '#fff' }}
-                  />
-                  <button onClick={() => deleteFile(f.id)} style={{ background: 'none', border: 'none', color: '#ff7b7b', cursor: 'pointer' }}>
-                    删除
-                  </button>
-                </div>
-              </li>
+<li key={f.id} style={{ padding: 12, borderBottom: '1px solid rgba(255,255,255,.08)' }}>
+  <div>📄 原文件：{f.name}</div>
+
+  <div style={{ marginTop: 8 }}>
+    显示名称：
+    <input
+      className="glass"
+      defaultValue={f.display_name || f.name}
+      onBlur={e => saveFile(f.id, e.target.value, f.folder || '根目录')}
+      style={{ padding: 8, color: '#fff', marginLeft: 8 }}
+    />
+  </div>
+
+  <div style={{ marginTop: 8 }}>
+    所在文件夹：
+    <input
+      className="glass"
+      defaultValue={f.folder || '根目录'}
+      onBlur={e => saveFile(f.id, f.display_name || f.name, e.target.value)}
+      style={{ padding: 8, color: '#fff', marginLeft: 8 }}
+    />
+  </div>
+
+  <button
+    onClick={() => deleteFile(f.id)}
+    style={{ marginTop: 8, background: 'none', border: 'none', color: '#ff7b7b', cursor: 'pointer' }}
+  >
+    删除这个文件
+  </button>
+</li>
             ))}
           </ul>
         </>
