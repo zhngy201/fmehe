@@ -102,7 +102,7 @@ export const onRequestGet = async ({ env, request }: any) => {
       });
     }
 
-    const accessKey = "005e608303e241400000000003";
+    const accessKey = "005e608303e24140000000003";
     const secretKey = "K005d6yYcBkfuGbvb94hWHKBu9pjVGo";
     const bucket = "fmehe-b2";
     const endpoint = "https://s3.us-east-005.backblazeb2.com";
