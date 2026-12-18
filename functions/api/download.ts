@@ -1,4 +1,53 @@
-import { AwsClient } from "aws4fetch";
+async function getB2Signature(accessKey: string, secretKey: string, method: string, url: string) {
+  const urlObj = new URL(url);
+  const host = urlObj.host;
+  const path = urlObj.pathname;
+  const region = "us-east-005";
+  const service = "s3";
+
+  const amzDate = new Date().toISOString().replace(/[:-]|\.\d{3}/g, "");
+  const dateStamp = amzDate.slice(0, 8);
+  const payloadHash = "UNSIGNED-PAYLOAD";
+
+  const canonicalHeaders = `host:${host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
+  const signedHeaders = "host;x-amz-content-sha256;x-amz-date";
+  const canonicalRequest = `${method}\n${path}\n\n${canonicalHeaders}\n${signedHeaders}\n${payloadHash}`;
+
+  const encoder = new TextEncoder();
+  const hashBuffer = await crypto.subtle.digest("SHA-256", encoder.encode(canonicalRequest));
+  const canonicalRequestHash = Array.from(new Uint8Array(hashBuffer))
+    .map(b => b.toString(16).padStart(2, "0"))
+    .join("");
+
+  const credentialScope = `${dateStamp}/${region}/${service}/aws4_request`;
+  const stringToSign = `AWS4-HMAC-SHA256\n${amzDate}\n${credentialScope}\n${canonicalRequestHash}`;
+
+  async function hmac(key: ArrayBuffer | Uint8Array, data: string) {
+    const cryptoKey = await crypto.subtle.importKey(
+      "raw",
+      key,
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"]
+    );
+    return await crypto.subtle.sign("HMAC", cryptoKey, encoder.encode(data));
+  }
+
+  const kDate = await hmac(encoder.encode(`AWS4${secretKey}`), dateStamp);
+  const kRegion = await hmac(kDate, region);
+  const kService = await hmac(kRegion, service);
+  const kSigning = await hmac(kService, "aws4_request");
+  const signatureBuffer = await hmac(kSigning, stringToSign);
+  const signature = Array.from(new Uint8Array(signatureBuffer))
+    .map(b => b.toString(16).padStart(2, "0"))
+    .join("");
+
+  return {
+    "x-amz-date": amzDate,
+    "x-amz-content-sha256": payloadHash,
+    Authorization: `AWS4-HMAC-SHA256 Credential=${accessKey}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
+  };
+}
 
 function guessMime(name: string, fallback?: string | null) {
   if (fallback && fallback !== "application/octet-stream" && fallback !== "text/plain") {
@@ -40,13 +89,6 @@ export const onRequestGet = async ({ env, request }: any) => {
       });
     }
 
-    if (!env.DB) {
-      return new Response(JSON.stringify({ error: "缺少 D1 绑定 DB" }), {
-        status: 500,
-        headers: { "Content-Type": "application/json" },
-      });
-    }
-
     const file: any = await env.DB.prepare(
       "SELECT id, name, r2_key, size, mime FROM files WHERE id = ?"
     )
@@ -60,24 +102,10 @@ export const onRequestGet = async ({ env, request }: any) => {
       });
     }
 
-    if (!file.r2_key) {
-      return new Response(JSON.stringify({ error: "数据库中的 r2_key 为空" }), {
-        status: 500,
-        headers: { "Content-Type": "application/json" },
-      });
-    }
-
-    const accessKeyId = "005e608303e241400000000003";
-    const secretAccessKey = "K005d6yYcBkfuGbvb94hWHKBu9pjVGo";
-    const endpoint = "https://s3.us-east-005.backblazeb2.com";
+    const accessKey = "005e608303e241400000000003";
+    const secretKey = "K005d6yYcBkfuGbvb94hWHKBu9pjVGo";
     const bucket = "fmehe-b2";
-
-    const aws = new AwsClient({
-      accessKeyId,
-      secretAccessKey,
-      service: "s3",
-      region: "us-east-005",
-    });
+    const endpoint = "https://s3.us-east-005.backblazeb2.com";
 
     const safeKey = file.r2_key
       .split("/")
@@ -86,7 +114,12 @@ export const onRequestGet = async ({ env, request }: any) => {
 
     const b2Url = `${endpoint}/${encodeURIComponent(bucket)}/${safeKey}`;
 
-    const res = await aws.fetch(b2Url, { method: "GET" });
+    const authHeaders = await getB2Signature(accessKey, secretKey, "GET", b2Url);
+
+    const res = await fetch(b2Url, {
+      method: "GET",
+      headers: authHeaders,
+    });
 
     if (!res.ok) {
       const text = await res.text();
@@ -94,8 +127,7 @@ export const onRequestGet = async ({ env, request }: any) => {
         JSON.stringify({
           error: "B2 拉取失败",
           status: res.status,
-          b2Response: text.slice(0, 500),
-          b2Url,
+          body: text.slice(0, 400),
         }),
         { status: 502, headers: { "Content-Type": "application/json" } }
       );
@@ -120,9 +152,8 @@ export const onRequestGet = async ({ env, request }: any) => {
   } catch (error: any) {
     return new Response(
       JSON.stringify({
-        error: "下载接口异常",
+        error: "下载异常",
         message: error?.message || String(error),
-        stack: error?.stack,
       }),
       { status: 500, headers: { "Content-Type": "application/json" } }
     );
