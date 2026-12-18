@@ -48,7 +48,7 @@ export const onRequestPost = async ({ env, request }) => {
     const key = `${Date.now()}-${file.name}`;
 
     // ⚠️ 换成你 B2 最新的 Key
-    const accessKey = "005e608303e24140000000003";
+    const accessKey = "005e608303e241400000000003";
     const secretKey = "K005d6yYcBkfuGbvb94hWHKBu9pjVGo";
     const bucket = "fmehe-b2";
     const url = `https://s3.us-east-005.backblazeb2.com/${bucket}/${key}`;
