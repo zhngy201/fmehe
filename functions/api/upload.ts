@@ -69,9 +69,14 @@ export const onRequestPost = async ({ env, request }) => {
             throw new Error(`B2 报错: ${res.status} - ${await res.text()}`);
         }
 
-        await env.DB.prepare(
-            'INSERT INTO files (name, r2_key, size, mime) VALUES (?, ?, ?, ?)'
-        ).bind(file.name, key, file.size, file.type).run();
+        const folder = form.get('folder') || '根目录';
+const displayName = form.get('display_name') || file.name;
+
+await env.DB.prepare(
+  'INSERT INTO files (name, display_name, folder, r2_key, size, mime) VALUES (?, ?, ?, ?, ?, ?)'
+)
+  .bind(file.name, displayName, folder, key, file.size, file.type)
+  .run();
 
         return Response.json({ ok: true, key, name: file.name, size: file.size });
     } catch (error: any) {
