@@ -94,25 +94,27 @@ export default function Home() {
         <p>液态玻璃 · 光影流转 · 资源随取</p>
       </section>
 
-      {notice && (
-        <div
-          className="glass"
-          style={{
-            padding: '16px 24px',
-            marginBottom: 40,
-            borderLeft: '4px solid #7cc4ff',
-            background: 'rgba(124, 196, 255, 0.1)',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-            <h3 style={{ color: '#7cc4ff', margin: 0 }}>📢 系统公告</h3>
-            <span style={{ fontSize: '0.85rem', color: '#b8a9ff' }}>
-              发布于: {formatTime(notice.created_at)}
-            </span>
-          </div>
-          <p style={{ color: '#fff', lineHeight: 1.5 }}>{notice.content}</p>
-        </div>
-      )}
+      {notices.length > 0 && (
+  <div
+    className="glass"
+    style={{
+      padding: '12px 0',
+      marginBottom: 40,
+      borderLeft: '4px solid #7cc4ff',
+      background: 'rgba(124, 196, 255, 0.1)',
+      overflow: 'hidden',
+    }}
+  >
+    <div className="announcement-marquee">
+      {notices.map((n: any) => (
+        <span key={n.id} style={{ marginRight: 60, color: '#fff' }}>
+          📢 {n.title ? `【${n.title}】` : ''}
+          {n.content}
+        </span>
+      ))}
+    </div>
+  </div>
+)}
 
       <section id="resources">
         <h2 style={{ marginBottom: 8 }}>📄 最新文章</h2>
