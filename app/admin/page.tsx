@@ -312,7 +312,19 @@ export default function Admin() {
             onChange={e => setNoticeTitle(e.target.value)}
             style={{ width: '100%', padding: 12, marginTop: 10, color: '#fff' }}
           />
-
+<input
+  type="file"
+  accept=".txt,.md,.markdown"
+  onChange={async e => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    setContent(text);
+    if (!title) setTitle(file.name.replace(/\.(txt|md|markdown)$/i, ''));
+  }}
+  className="glass"
+  style={{ padding: 8, color: '#fff', marginTop: 10 }}
+/>
           <textarea
             className="glass"
             placeholder="公告内容"
