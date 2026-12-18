@@ -16,19 +16,52 @@ export default function Home() {
   const [downloadingId, setDownloadingId] = useState<number | null>(null);
 
   useEffect(() => {
-    fetch('/api/posts').then(r => r.json()).then(d => { if (Array.isArray(d)) setPosts(d); }).catch(() => {});
-    fetch('/api/announcement').then(r => r.json()).then(d => { if (Array.isArray(d)) setNotices(d); }).catch(() => {});
-    fetch('/api/files').then(r => r.json()).then(d => {
-      if (Array.isArray(d)) {
-        setFiles(d);
-        setFolders(Array.from(new Set(d.map((x: any) => x.folder || '根目录'))));
-      }
-    }).catch(() => {});
+    fetch('/api/posts')
+      .then(r => r.json())
+      .then(d => { if (Array.isArray(d)) setPosts(d); })
+      .catch(() => {});
+
+    fetch('/api/announcement')
+      .then(r => r.json())
+      .then(d => { if (Array.isArray(d)) setNotices(d); })
+      .catch(() => {});
+
+    fetch('/api/files')
+      .then(r => r.json())
+      .then(d => {
+        if (Array.isArray(d)) {
+          setFiles(d);
+          setFolders(Array.from(new Set(d.map((x: any) => x.folder || '根目录'))));
+        }
+      })
+      .catch(() => {});
   }, []);
 
-  const fmt = (t: any) => {
-    if (!t) return '刚刚';
-    return String(t).replace('T', ' ').slice(0, 16);
+  // 东八区时间
+  const fmt = (timeStr: any) => {
+    if (!timeStr) return '刚刚';
+
+    const str = String(timeStr)
+      .replace('T', ' ')
+      .replace('Z', '')
+      .slice(0, 19);
+
+    const [datePart, timePart] = str.split(' ');
+    if (!datePart) return str;
+
+    const [y, m, d] = datePart.split('-').map(Number);
+    const [hh, mm, ss] = (timePart || '00:00:00').split(':').map(Number);
+
+    const utc = Date.UTC(y, (m || 1) - 1, d || 1, hh || 0, mm || 0, ss || 0);
+    const cst = new Date(utc + 8 * 60 * 60 * 1000);
+
+    const yy = cst.getUTCFullYear();
+    const mo = String(cst.getUTCMonth() + 1).padStart(2, '0');
+    const dd = String(cst.getUTCDate()).padStart(2, '0');
+    const h = String(cst.getUTCHours()).padStart(2, '0');
+    const min = String(cst.getUTCMinutes()).padStart(2, '0');
+
+    return `${yy}/${mo}/${dd} ${h}:${min}`;
   };
 
   const getKind = (name: string) => {
@@ -45,6 +78,7 @@ export default function Home() {
     setPreviewFile(f);
     setPreviewType(kind);
     setTextContent('');
+
     if (kind === 'text') {
       const res = await fetch(`/api/download?id=${f.id}`);
       setTextContent(res.ok ? await res.text() : '读取失败');
@@ -72,9 +106,10 @@ export default function Home() {
     }
   };
 
-  const visibleFiles = currentFolder === '全部'
-    ? files
-    : files.filter(f => (f.folder || '根目录') === currentFolder);
+  const visibleFiles =
+    currentFolder === '全部'
+      ? files
+      : files.filter(f => (f.folder || '根目录') === currentFolder);
 
   return (
     <>
@@ -88,7 +123,8 @@ export default function Home() {
           <div className="announcement-marquee">
             {notices.map((n: any) => (
               <span key={n.id} style={{ marginRight: 60, color: '#fff' }}>
-                📢 {n.title ? `【${n.title}】` : ''}{n.content}
+                📢 {n.title ? `【${n.title}】` : ''}
+                {n.content}
               </span>
             ))}
           </div>
@@ -123,8 +159,14 @@ export default function Home() {
           <button className="glass" onClick={() => setCurrentFolder('全部')} style={{ padding: '6px 14px', borderRadius: 999 }}>
             全部
           </button>
+
           {folders.map(folder => (
-            <button key={folder} className="glass" onClick={() => setCurrentFolder(folder)} style={{ padding: '6px 14px', borderRadius: 999 }}>
+            <button
+              key={folder}
+              className="glass"
+              onClick={() => setCurrentFolder(folder)}
+              style={{ padding: '6px 14px', borderRadius: 999 }}
+            >
               📂 {folder}
             </button>
           ))}
@@ -142,6 +184,7 @@ export default function Home() {
                 <button className="glass" onClick={() => handlePreview(f)} style={{ padding: '6px 14px', borderRadius: 999 }}>
                   👁 查看
                 </button>
+
                 <button className="glass" onClick={() => handleDownload(f)} style={{ padding: '6px 14px', borderRadius: 999 }}>
                   {downloadingId === f.id ? '下载中…' : '⬇️ 下载'}
                 </button>
@@ -152,16 +195,49 @@ export default function Home() {
       </section>
 
       {previewFile && (
-        <div onClick={() => setPreviewFile(null)} style={{
-          position: 'fixed', inset: 0, zIndex: 999,
-          background: 'rgba(5,8,25,.82)', display: 'flex',
-          alignItems: 'center', justifyContent: 'center', padding: 20
-        }}>
-          <div onClick={e => e.stopPropagation()} className="glass" style={{ width: 'min(920px,96vw)', maxHeight: '88vh', overflow: 'auto', padding: 22 }}>
-            <h3 style={{ marginBottom: 14 }}>👁 {previewFile.display_name || previewFile.name}</h3>
-            {previewType === 'image' && <img src={`/api/download?id=${previewFile.id}`} style={{ width: '100%' }} />}
-            {previewType === 'video' && <video src={`/api/download?id=${previewFile.id}`} controls style={{ width: '100%' }} />}
-            {previewType === 'text' && <pre style={{ whiteSpace: 'pre-wrap' }}>{textContent}</pre>}
+        <div
+          onClick={() => setPreviewFile(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 999,
+            background: 'rgba(5,8,25,.82)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 20,
+          }}
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className="glass"
+            style={{
+              width: 'min(920px,96vw)',
+              maxHeight: '88vh',
+              overflow: 'auto',
+              padding: 22,
+            }}
+          >
+            <h3 style={{ marginBottom: 14 }}>
+              👁 {previewFile.display_name || previewFile.name}
+            </h3>
+
+            {previewType === 'image' && (
+              <img src={`/api/download?id=${previewFile.id}`} style={{ width: '100%' }} />
+            )}
+
+            {previewType === 'video' && (
+              <video
+                src={`/api/download?id=${previewFile.id}`}
+                controls
+                style={{ width: '100%' }}
+              />
+            )}
+
+            {previewType === 'text' && (
+              <pre style={{ whiteSpace: 'pre-wrap' }}>{textContent}</pre>
+            )}
+
             {previewType === 'other' && <p>该文件不支持在线预览，请下载查看。</p>}
           </div>
         </div>
