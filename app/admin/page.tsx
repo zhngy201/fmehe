@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 
 export default function Admin() {
   const router = useRouter();
-  const [tab, setTab] = useState<'posts' | 'files' | 'users' | 'appeals' | 'announce'>('posts');
+  const [tab, setTab] = useState<'posts' | 'files' | 'announce' | 'users' | 'appeals'>('posts');
   const [myId, setMyId] = useState<number | null>(null);
   const [posts, setPosts] = useState<any[]>([]);
   const [files, setFiles] = useState<any[]>([]);
@@ -14,23 +14,20 @@ export default function Admin() {
 
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
-  const [bookId, setBookId] = useState('');
+  const [bookName, setBookName] = useState('');
   const [postPassword, setPostPassword] = useState('');
   const [msg, setMsg] = useState('');
 
   const [noticeTitle, setNoticeTitle] = useState('');
   const [noticeContent, setNoticeContent] = useState('');
-  const [noticeWeight, setNoticeWeight] = useState('0');
-  const [noticeActive, setNoticeActive] = useState('1');
+  const [noticeTop, setNoticeTop] = useState('普通');
+  const [noticeActive, setNoticeActive] = useState('显示');
 
   const token = () => localStorage.getItem('token') || '';
 
   useEffect(() => {
     const t = localStorage.getItem('token');
-    if (!t) {
-      router.push('/login');
-      return;
-    }
+    if (!t) { router.push('/login'); return; }
     try {
       const payload = JSON.parse(atob(t.split('.')[1]));
       setMyId(payload.id);
@@ -39,64 +36,44 @@ export default function Admin() {
   }, [router]);
 
   const refresh = async () => {
-    fetch('/api/posts')
-      .then(r => r.json())
-      .then(d => { if (Array.isArray(d)) setPosts(d); })
-      .catch(() => {});
-
-    fetch('/api/files')
-      .then(r => r.json())
-      .then(d => { if (Array.isArray(d)) setFiles(d); })
-      .catch(() => {});
+    fetch('/api/posts').then(r => r.json()).then(d => Array.isArray(d) && setPosts(d));
+    fetch('/api/files').then(r => r.json()).then(d => Array.isArray(d) && setFiles(d));
 
     const headers = { Authorization: `Bearer ${token()}` };
 
     const ur = await fetch('/api/admin/users', { headers });
-    if (ur.ok) {
-      const d = await ur.json();
-      if (Array.isArray(d)) setUsers(d);
-    }
+    if (ur.ok) setUsers(await ur.json());
 
     const ar = await fetch('/api/admin/appeals', { headers });
-    if (ar.ok) {
-      const d = await ar.json();
-      if (Array.isArray(d)) setAppeals(d);
-    }
+    if (ar.ok) setAppeals(await ar.json());
 
     const nr = await fetch('/api/announcement/history');
-    if (nr.ok) {
-      const d = await nr.json();
-      if (Array.isArray(d)) setAnnouncements(d);
-    }
+    if (nr.ok) setAnnouncements(await nr.json());
   };
 
   const publishPost = async () => {
     setMsg('');
+    if (!title || !content) { setMsg('请先写标题和正文'); return; }
+
     const res = await fetch('/api/posts', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token()}`,
-      },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token()}` },
       body: JSON.stringify({
         title,
         content,
-        book_id: bookId ? Number(bookId) : null,
+        book_id: bookName ? bookName : null,
         password: postPassword || null,
+        sort_order: 0,
       }),
     });
 
     const data = await res.json().catch(() => ({}));
-
     if (res.ok) {
-      setMsg('✅ 发布成功');
-      setTitle('');
-      setContent('');
-      setBookId('');
-      setPostPassword('');
+      setMsg('✅ 文章已发布');
+      setTitle(''); setContent(''); setBookName(''); setPostPassword('');
       refresh();
     } else {
-      setMsg(`❌ ${data.error || '发布失败'} ${data.message || ''}`);
+      setMsg('❌ ' + (data.error || '发布失败'));
     }
   };
 
@@ -104,44 +81,33 @@ export default function Admin() {
     if (!confirm('确定删除这篇文章？')) return;
     await fetch('/api/admin/posts', {
       method: 'DELETE',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token()}`,
-      },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token()}` },
       body: JSON.stringify({ id }),
     });
     refresh();
   };
 
   const publishNotice = async () => {
-    if (!noticeContent) {
-      alert('公告内容不能为空');
-      return;
-    }
+    if (!noticeContent) { alert('请写公告内容'); return; }
+    const weight = noticeTop === '置顶' ? 100 : 0;
+    const active = noticeActive === '显示' ? 1 : 0;
 
     const res = await fetch('/api/admin/announcement', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token()}`,
-      },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token()}` },
       body: JSON.stringify({
         title: noticeTitle,
         content: noticeContent,
-        weight: Number(noticeWeight) || 0,
-        active: Number(noticeActive),
+        weight,
+        active,
       }),
     });
 
     if (res.ok) {
-      setNoticeTitle('');
-      setNoticeContent('');
-      setNoticeWeight('0');
-      setNoticeActive('1');
+      setNoticeTitle(''); setNoticeContent(''); setNoticeTop('普通'); setNoticeActive('显示');
       refresh();
     } else {
-      const t = await res.text();
-      alert('公告发布失败：' + t);
+      alert('公告发布失败');
     }
   };
 
@@ -149,35 +115,26 @@ export default function Admin() {
     if (!confirm('确定删除这条公告？')) return;
     await fetch('/api/admin/announcement', {
       method: 'DELETE',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token()}`,
-      },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token()}` },
       body: JSON.stringify({ id }),
     });
     refresh();
   };
 
-  const toggleNotice = async (id: number, active: number) => {
+  const toggleNotice = async (a: any) => {
     await fetch('/api/admin/announcement', {
       method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token()}`,
-      },
-      body: JSON.stringify({ id, active: active ? 0 : 1 }),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token()}` },
+      body: JSON.stringify({ id: a.id, active: a.active ? 0 : 1 }),
     });
     refresh();
   };
 
-  const saveFile = async (id: number, display_name: string, folder: string) => {
+  const saveFile = async (id: number, displayName: string, folder: string) => {
     await fetch('/api/admin/rename-file', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token()}`,
-      },
-      body: JSON.stringify({ id, display_name, folder }),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token()}` },
+      body: JSON.stringify({ id, display_name: displayName, folder }),
     });
     refresh();
   };
@@ -186,10 +143,7 @@ export default function Admin() {
     if (!confirm('确定删除这个文件？')) return;
     await fetch('/api/admin/files', {
       method: 'DELETE',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token()}`,
-      },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token()}` },
       body: JSON.stringify({ id }),
     });
     refresh();
@@ -198,16 +152,8 @@ export default function Admin() {
   const handleUserAction = async (targetUserId: number, action: string) => {
     const res = await fetch('/api/admin/users', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token()}`,
-      },
-      body: JSON.stringify({
-        targetUserId,
-        action,
-        currentUserId: myId,
-        banDays: 1,
-      }),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token()}` },
+      body: JSON.stringify({ targetUserId, action, currentUserId: myId, banDays: 1 }),
     });
     if (res.ok) refresh();
     else alert('操作失败');
@@ -216,10 +162,7 @@ export default function Admin() {
   const handleAppeal = async (appealId: number, userId: number, action: string) => {
     const res = await fetch('/api/admin/appeals', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token()}`,
-      },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token()}` },
       body: JSON.stringify({ appealId, userId, action }),
     });
     if (res.ok) refresh();
@@ -227,7 +170,9 @@ export default function Admin() {
 
   return (
     <div className="glass" style={{ padding: 28, maxWidth: 1000, margin: '0 auto' }}>
-      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 22 }}>
+      <h2 style={{ marginBottom: 18 }}>🛠️ 管理面板</h2>
+
+      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 24 }}>
         {[
           ['posts', '📝 发文章'],
           ['files', '📁 管文件'],
@@ -252,39 +197,39 @@ export default function Admin() {
 
         <button
           className="glass"
-          onClick={() => {
-            localStorage.removeItem('token');
-            router.push('/login');
-          }}
+          onClick={() => { localStorage.removeItem('token'); router.push('/login'); }}
           style={{ marginLeft: 'auto', padding: '8px 16px', borderRadius: 999, color: '#ff7b7b' }}
         >
-          退出
+          退出登录
         </button>
       </div>
 
       {tab === 'posts' && (
         <>
           <h3>写一篇新文章</h3>
+
           <input
             className="glass"
-            placeholder="标题"
+            placeholder="文章标题"
             value={title}
             onChange={e => setTitle(e.target.value)}
             style={{ width: '100%', padding: 12, marginTop: 10, color: '#fff' }}
           />
+
           <textarea
             className="glass"
-            placeholder="正文内容"
+            placeholder="文章正文"
             value={content}
             onChange={e => setContent(e.target.value)}
             style={{ width: '100%', padding: 12, minHeight: 160, marginTop: 10, color: '#fff' }}
           />
+
           <div style={{ display: 'flex', gap: 12, marginTop: 10, flexWrap: 'wrap' }}>
             <input
               className="glass"
-              placeholder="册子编号（可不填）"
-              value={bookId}
-              onChange={e => setBookId(e.target.value)}
+              placeholder="放入文集/分类（可不填）"
+              value={bookName}
+              onChange={e => setBookName(e.target.value)}
               style={{ flex: 1, padding: 12, color: '#fff' }}
             />
             <input
@@ -301,30 +246,17 @@ export default function Admin() {
             onClick={publishPost}
             style={{ marginTop: 12, padding: '10px 24px', cursor: 'pointer' }}
           >
-            发布
+            发布文章
           </button>
 
           {msg && <p style={{ marginTop: 10 }}>{msg}</p>}
 
-          <h3 style={{ marginTop: 28 }}>已有文章</h3>
+          <h3 style={{ marginTop: 28 }}>已有的文章</h3>
           <ul>
             {posts.map(p => (
-              <li
-                key={p.id}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  padding: 8,
-                  borderBottom: '1px solid rgba(255,255,255,.08)',
-                }}
-              >
-                <a href={`/post?id=${p.id}`} style={{ color: '#7cc4ff' }}>
-                  {p.title}
-                </a>
-                <button
-                  onClick={() => deletePost(p.id)}
-                  style={{ background: 'none', border: 'none', color: '#ff7b7b', cursor: 'pointer' }}
-                >
+              <li key={p.id} style={{ display: 'flex', justifyContent: 'space-between', padding: 8, borderBottom: '1px solid rgba(255,255,255,.08)' }}>
+                <a href={`/post?id=${p.id}`} style={{ color: '#7cc4ff' }}>{p.title}</a>
+                <button onClick={() => deletePost(p.id)} style={{ background: 'none', border: 'none', color: '#ff7b7b', cursor: 'pointer' }}>
                   删除
                 </button>
               </li>
@@ -335,31 +267,31 @@ export default function Admin() {
 
       {tab === 'files' && (
         <>
-          <h3>文件和文件夹</h3>
-          <ul>
+          <h3>管理文件和分类</h3>
+          <p style={{ opacity: 0.7, fontSize: '0.9rem', marginTop: 6 }}>
+            分类就是文件夹，比如：壁纸、文档、视频。
+          </p>
+
+          <ul style={{ marginTop: 16 }}>
             {files.map(f => (
               <li key={f.id} style={{ padding: 12, borderBottom: '1px solid rgba(255,255,255,.08)' }}>
                 <div>📄 {f.name}</div>
-
                 <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
                   <input
                     className="glass"
                     defaultValue={f.display_name || f.name}
+                    placeholder="展示名称"
                     onBlur={e => saveFile(f.id, e.target.value, f.folder || '根目录')}
                     style={{ padding: 8, color: '#fff' }}
-                    placeholder="显示名称"
                   />
                   <input
                     className="glass"
                     defaultValue={f.folder || '根目录'}
+                    placeholder="文件夹"
                     onBlur={e => saveFile(f.id, f.display_name || f.name, e.target.value)}
                     style={{ padding: 8, color: '#fff' }}
-                    placeholder="文件夹"
                   />
-                  <button
-                    onClick={() => deleteFile(f.id)}
-                    style={{ background: 'none', border: 'none', color: '#ff7b7b', cursor: 'pointer' }}
-                  >
+                  <button onClick={() => deleteFile(f.id)} style={{ background: 'none', border: 'none', color: '#ff7b7b', cursor: 'pointer' }}>
                     删除
                   </button>
                 </div>
@@ -371,7 +303,8 @@ export default function Admin() {
 
       {tab === 'announce' && (
         <>
-          <h3>发一条新公告</h3>
+          <h3>发公告</h3>
+
           <input
             className="glass"
             placeholder="公告标题"
@@ -379,6 +312,7 @@ export default function Admin() {
             onChange={e => setNoticeTitle(e.target.value)}
             style={{ width: '100%', padding: 12, marginTop: 10, color: '#fff' }}
           />
+
           <textarea
             className="glass"
             placeholder="公告内容"
@@ -386,22 +320,16 @@ export default function Admin() {
             onChange={e => setNoticeContent(e.target.value)}
             style={{ width: '100%', padding: 12, minHeight: 100, marginTop: 10, color: '#fff' }}
           />
+
           <div style={{ display: 'flex', gap: 12, marginTop: 10 }}>
-            <input
-              className="glass"
-              placeholder="权重（越大越靠前）"
-              value={noticeWeight}
-              onChange={e => setNoticeWeight(e.target.value)}
-              style={{ padding: 12, color: '#fff' }}
-            />
-            <select
-              className="glass"
-              value={noticeActive}
-              onChange={e => setNoticeActive(e.target.value)}
-              style={{ padding: 12, color: '#fff', background: '#24243e' }}
-            >
-              <option value="1">立即显示</option>
-              <option value="0">先隐藏</option>
+            <select className="glass" value={noticeTop} onChange={e => setNoticeTop(e.target.value)} style={{ padding: 12, color: '#fff', background: '#24243e' }}>
+              <option value="普通">普通公告</option>
+              <option value="置顶">重要公告（置顶）</option>
+            </select>
+
+            <select className="glass" value={noticeActive} onChange={e => setNoticeActive(e.target.value)} style={{ padding: 12, color: '#fff', background: '#24243e' }}>
+              <option value="显示">立即显示</option>
+              <option value="隐藏">先隐藏</option>
             </select>
           </div>
 
@@ -417,24 +345,13 @@ export default function Admin() {
           <ul>
             {announcements.map(a => (
               <li key={a.id} style={{ padding: 12, borderBottom: '1px solid rgba(255,255,255,.08)' }}>
-                <div>
-                  [{a.active ? '显示中' : '已隐藏'}] {a.title || '无标题'}（权重 {a.weight}）
-                </div>
+                <div>[{a.active ? '显示中' : '已隐藏'}] {a.title || '无标题'}</div>
                 <div style={{ marginTop: 6 }}>{a.content}</div>
-
                 <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                  <button
-                    className="glass"
-                    onClick={() => toggleNotice(a.id, a.active)}
-                    style={{ padding: '4px 10px', cursor: 'pointer' }}
-                  >
+                  <button className="glass" onClick={() => toggleNotice(a)} style={{ padding: '4px 10px', cursor: 'pointer' }}>
                     {a.active ? '隐藏' : '显示'}
                   </button>
-                  <button
-                    className="glass"
-                    onClick={() => deleteNotice(a.id)}
-                    style={{ padding: '4px 10px', color: '#ff7b7b', cursor: 'pointer' }}
-                  >
+                  <button className="glass" onClick={() => deleteNotice(a.id)} style={{ padding: '4px 10px', color: '#ff7b7b', cursor: 'pointer' }}>
                     删除
                   </button>
                 </div>
@@ -447,12 +364,7 @@ export default function Admin() {
       {tab === 'users' && (
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
-            <tr>
-              <th>账号</th>
-              <th>身份</th>
-              <th>状态</th>
-              <th>操作</th>
-            </tr>
+            <tr><th>账号</th><th>身份</th><th>状态</th><th>操作</th></tr>
           </thead>
           <tbody>
             {users.map(u => (
@@ -463,22 +375,13 @@ export default function Admin() {
                 <td style={{ display: 'flex', gap: 8, padding: 8 }}>
                   {u.id !== myId && (
                     <>
-                      <button
-                        className="glass"
-                        onClick={() => handleUserAction(u.id, u.status === 'banned' ? 'unban' : 'ban')}
-                      >
+                      <button className="glass" onClick={() => handleUserAction(u.id, u.status === 'banned' ? 'unban' : 'ban')}>
                         {u.status === 'banned' ? '解封' : '封禁'}
                       </button>
-                      <button
-                        className="glass"
-                        onClick={() => handleUserAction(u.id, u.role === 'admin' ? 'demote' : 'promote')}
-                      >
+                      <button className="glass" onClick={() => handleUserAction(u.id, u.role === 'admin' ? 'demote' : 'promote')}>
                         {u.role === 'admin' ? '降权' : '提权'}
                       </button>
-                      <button
-                        className="glass"
-                        onClick={() => handleUserAction(u.id, 'delete')}
-                      >
+                      <button className="glass" onClick={() => handleUserAction(u.id, 'delete')}>
                         删除
                       </button>
                     </>
@@ -497,12 +400,8 @@ export default function Admin() {
               <p>{a.username}：{a.reason} [{a.status}]</p>
               {a.status === 'pending' && (
                 <>
-                  <button className="glass" onClick={() => handleAppeal(a.id, a.user_id, 'approve')}>
-                    同意
-                  </button>
-                  <button className="glass" onClick={() => handleAppeal(a.id, a.user_id, 'reject')}>
-                    驳回
-                  </button>
+                  <button className="glass" onClick={() => handleAppeal(a.id, a.user_id, 'approve')}>同意</button>
+                  <button className="glass" onClick={() => handleAppeal(a.id, a.user_id, 'reject')}>驳回</button>
                 </>
               )}
             </li>
