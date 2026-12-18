@@ -6,8 +6,35 @@ export default function PostPage() {
   const [password, setPassword] = useState('');
   const [msg, setMsg] = useState('');
 
+  const fmt = (timeStr: any) => {
+    if (!timeStr) return '刚刚';
+
+    const str = String(timeStr)
+      .replace('T', ' ')
+      .replace('Z', '')
+      .slice(0, 19);
+
+    const [datePart, timePart] = str.split(' ');
+    if (!datePart) return str;
+
+    const [y, m, d] = datePart.split('-').map(Number);
+    const [hh, mm, ss] = (timePart || '00:00:00').split(':').map(Number);
+
+    const utc = Date.UTC(y, (m || 1) - 1, d || 1, hh || 0, mm || 0, ss || 0);
+    const cst = new Date(utc + 8 * 60 * 60 * 1000);
+
+    const yy = cst.getUTCFullYear();
+    const mo = String(cst.getUTCMonth() + 1).padStart(2, '0');
+    const dd = String(cst.getUTCDate()).padStart(2, '0');
+    const h = String(cst.getUTCHours()).padStart(2, '0');
+    const min = String(cst.getUTCMinutes()).padStart(2, '0');
+
+    return `${yy}/${mo}/${dd} ${h}:${min}`;
+  };
+
   const load = async () => {
     if (typeof window === 'undefined') return;
+
     const id = new URLSearchParams(window.location.search).get('id');
     if (!id) return;
 
@@ -47,7 +74,7 @@ export default function PostPage() {
       <h1 style={{ marginBottom: 12 }}>{post.title}</h1>
 
       <p style={{ opacity: 0.7, marginBottom: 20 }}>
-        🕒 {post.created_at ? new Date(post.created_at).toLocaleString('zh-CN') : '刚刚'}
+        🕒 {fmt(post.created_at)}
       </p>
 
       {post.locked && !post.content ? (
