@@ -27,36 +27,78 @@ function guessMime(name: string, fallback?: string | null) {
   return map[ext] || fallback || "application/octet-stream";
 }
 
-export const onRequestGet = async ({ env, request }) => {
-  const urlObj = new URL(request.url);
-  const id = urlObj.searchParams.get("id");
-  const isDownload = urlObj.searchParams.get("download") === "1";
-
-  if (!id) return new Response("缺少文件 ID", { status: 400 });
-
-  const file: any = await env.DB.prepare(
-    "SELECT name, r2_key, mime FROM files WHERE id = ?"
-  )
-    .bind(id)
-    .first();
-
-  if (!file) return new Response("文件不存在", { status: 404 });
-
-  const aws = new AwsClient({
-    accessKeyId: "005e608303e241400000000003",
-    secretAccessKey: "K005d6yYcBkfuGbvb94hWHKBu9pjVGo",
-    service: "s3",
-    region: "auto",
-  });
-
-  const endpoint = "https://s3.us-east-005.backblazeb2.com";
-  const bucket = "fmehe-b2";
-  const b2Url = new URL(`${endpoint}/${bucket}/${file.r2_key}`);
-
+export const onRequestGet = async ({ env, request }: any) => {
   try {
-    const res = await aws.fetch(b2Url.toString(), { method: "GET" });
+    const urlObj = new URL(request.url);
+    const id = urlObj.searchParams.get("id");
+    const isDownload = urlObj.searchParams.get("download") === "1";
+
+    if (!id) {
+      return new Response(JSON.stringify({ error: "缺少文件 ID" }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    if (!env.DB) {
+      return new Response(JSON.stringify({ error: "缺少 D1 绑定 DB" }), {
+        status: 500,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    const file: any = await env.DB.prepare(
+      "SELECT id, name, r2_key, size, mime FROM files WHERE id = ?"
+    )
+      .bind(id)
+      .first();
+
+    if (!file) {
+      return new Response(JSON.stringify({ error: `未找到文件 id=${id}` }), {
+        status: 404,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    if (!file.r2_key) {
+      return new Response(JSON.stringify({ error: "数据库中的 r2_key 为空" }), {
+        status: 500,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    const accessKeyId = "005e608303e241400000000003";
+    const secretAccessKey = "K005d6yYcBkfuGbvb94hWHKBu9pjVGo";
+    const endpoint = "https://s3.us-east-005.backblazeb2.com";
+    const bucket = "fmehe-b2";
+
+    const aws = new AwsClient({
+      accessKeyId,
+      secretAccessKey,
+      service: "s3",
+      region: "us-east-005",
+    });
+
+    const safeKey = file.r2_key
+      .split("/")
+      .map((seg: string) => encodeURIComponent(seg))
+      .join("/");
+
+    const b2Url = `${endpoint}/${encodeURIComponent(bucket)}/${safeKey}`;
+
+    const res = await aws.fetch(b2Url, { method: "GET" });
+
     if (!res.ok) {
-      return new Response(`B2 拉取失败 (${res.status})`, { status: 502 });
+      const text = await res.text();
+      return new Response(
+        JSON.stringify({
+          error: "B2 拉取失败",
+          status: res.status,
+          b2Response: text.slice(0, 500),
+          b2Url,
+        }),
+        { status: 502, headers: { "Content-Type": "application/json" } }
+      );
     }
 
     const mime = guessMime(file.name, file.mime);
@@ -76,6 +118,13 @@ export const onRequestGet = async ({ env, request }) => {
       },
     });
   } catch (error: any) {
-    return new Response(`下载代理出错: ${error.message}`, { status: 500 });
+    return new Response(
+      JSON.stringify({
+        error: "下载接口异常",
+        message: error?.message || String(error),
+        stack: error?.stack,
+      }),
+      { status: 500, headers: { "Content-Type": "application/json" } }
+    );
   }
 };
