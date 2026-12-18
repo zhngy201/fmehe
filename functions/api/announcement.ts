@@ -1,4 +1,7 @@
 export const onRequestGet = async ({ env }) => {
-    const res = await env.DB.prepare('SELECT content FROM announcements ORDER BY id DESC LIMIT 1').first();
-    return Response.json(res || { content: '' });
+  const { results } = await env.DB.prepare(
+    "SELECT id, title, content, weight, created_at FROM announcements WHERE active = 1 ORDER BY weight DESC, id DESC LIMIT 5"
+  ).all();
+
+  return Response.json(results || []);
 };
