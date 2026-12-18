@@ -90,7 +90,7 @@ export const onRequestGet = async ({ env, request }: any) => {
     }
 
     const file: any = await env.DB.prepare(
-      "SELECT id, name, r2_key, size, mime FROM files WHERE id = ?"
+      "SELECT id, name,display_name, r2_key, size, mime FROM files WHERE id = ?"
     )
       .bind(id)
       .first();
