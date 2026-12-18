@@ -133,6 +133,7 @@ export const onRequestGet = async ({ env, request }: any) => {
       );
     }
 
+    const fileName = file.display_name || file.name;
     const mime = guessMime(file.name, file.mime);
     const encodedName = encodeURIComponent(file.name);
     const asciiName = file.name.replace(/[^\x20-\x7E]/g, "_");
