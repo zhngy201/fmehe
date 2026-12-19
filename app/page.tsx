@@ -10,20 +10,34 @@ export default function Home() {
   const [notices, setNotices] = useState<any[]>([]);
   const [folders, setFolders] = useState<string[]>([]);
   const [currentFolder, setCurrentFolder] = useState('全部');
+  const [keyword, setKeyword] = useState('');
+  const [searching, setSearching] = useState(false);
   const [previewFile, setPreviewFile] = useState<any>(null);
   const [previewType, setPreviewType] = useState('other');
   const [textContent, setTextContent] = useState('');
   const [downloadingId, setDownloadingId] = useState<number | null>(null);
 
-  useEffect(() => {
-    fetch('/api/posts')
-      .then(r => r.json())
-      .then(d => { if (Array.isArray(d)) setPosts(d); })
-      .catch(() => {});
+  const loadPosts = async (q = '') => {
+    setSearching(true);
+    try {
+      const url = q ? `/api/posts?q=${encodeURIComponent(q)}` : '/api/posts';
+      const res = await fetch(url);
+      const d = await res.json();
+      if (Array.isArray(d)) setPosts(d);
+    } catch {}
+    setSearching(false);
+  };
 
-    fetch('/api/announcement')
+  useEffect(() => {
+    loadPosts();
+
+    fetch('/api/ann/history')
       .then(r => r.json())
-      .then(d => { if (Array.isArray(d)) setNotices(d); })
+      .then(d => {
+        if (Array.isArray(d)) {
+          setNotices(d.filter((x: any) => x.active === 1).slice(0, 5));
+        }
+      })
       .catch(() => {});
 
     fetch('/api/files')
@@ -37,31 +51,17 @@ export default function Home() {
       .catch(() => {});
   }, []);
 
-  // 东八区时间
   const fmt = (timeStr: any) => {
     if (!timeStr) return '刚刚';
-
-    const str = String(timeStr)
-      .replace('T', ' ')
-      .replace('Z', '')
-      .slice(0, 19);
-
-    const [datePart, timePart] = str.split(' ');
-    if (!datePart) return str;
-
-    const [y, m, d] = datePart.split('-').map(Number);
-    const [hh, mm, ss] = (timePart || '00:00:00').split(':').map(Number);
-
+    const str = String(timeStr).replace('T', ' ').replace('Z', '').slice(0, 19);
+    const [dPart, tPart] = str.split(' ');
+    if (!dPart) return str;
+    const [y, m, d] = dPart.split('-').map(Number);
+    const [hh, mm, ss] = (tPart || '00:00:00').split(':').map(Number);
     const utc = Date.UTC(y, (m || 1) - 1, d || 1, hh || 0, mm || 0, ss || 0);
     const cst = new Date(utc + 8 * 60 * 60 * 1000);
-
-    const yy = cst.getUTCFullYear();
-    const mo = String(cst.getUTCMonth() + 1).padStart(2, '0');
-    const dd = String(cst.getUTCDate()).padStart(2, '0');
-    const h = String(cst.getUTCHours()).padStart(2, '0');
-    const min = String(cst.getUTCMinutes()).padStart(2, '0');
-
-    return `${yy}/${mo}/${dd} ${h}:${min}`;
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${cst.getUTCFullYear()}/${pad(cst.getUTCMonth() + 1)}/${pad(cst.getUTCDate())} ${pad(cst.getUTCHours())}:${pad(cst.getUTCMinutes())}`;
   };
 
   const getKind = (name: string) => {
@@ -78,7 +78,6 @@ export default function Home() {
     setPreviewFile(f);
     setPreviewType(kind);
     setTextContent('');
-
     if (kind === 'text') {
       const res = await fetch(`/api/download?id=${f.id}`);
       setTextContent(res.ok ? await res.text() : '读取失败');
@@ -106,10 +105,16 @@ export default function Home() {
     }
   };
 
+  const kw = keyword.trim().toLowerCase();
+
   const visibleFiles =
-    currentFolder === '全部'
+    (currentFolder === '全部'
       ? files
-      : files.filter(f => (f.folder || '根目录') === currentFolder);
+      : files.filter(f => (f.folder || '根目录') === currentFolder)
+    ).filter(f => {
+      if (!kw) return true;
+      return (f.display_name || f.name || '').toLowerCase().includes(kw);
+    });
 
   return (
     <>
@@ -117,6 +122,26 @@ export default function Home() {
         <h1>Glass Hub</h1>
         <p>液态玻璃 · 光影流转 · 资源随取</p>
       </section>
+
+      <div className="glass" style={{ padding: 14, marginBottom: 30, display: 'flex', gap: 10 }}>
+        <input
+          className="glass"
+          placeholder="搜索文章标题 / 正文 / 文件名"
+          value={keyword}
+          onChange={e => setKeyword(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === 'Enter') loadPosts(keyword.trim());
+          }}
+          style={{ flex: 1, padding: '10px 14px', color: '#fff' }}
+        />
+        <button
+          className="glass"
+          onClick={() => loadPosts(keyword.trim())}
+          style={{ padding: '10px 20px', cursor: 'pointer' }}
+        >
+          {searching ? '搜索中…' : '搜索'}
+        </button>
+      </div>
 
       {notices.length > 0 && (
         <div className="glass" style={{ padding: '12px 0', overflow: 'hidden', marginBottom: 36 }}>
@@ -159,7 +184,6 @@ export default function Home() {
           <button className="glass" onClick={() => setCurrentFolder('全部')} style={{ padding: '6px 14px', borderRadius: 999 }}>
             全部
           </button>
-
           {folders.map(folder => (
             <button
               key={folder}
@@ -184,7 +208,6 @@ export default function Home() {
                 <button className="glass" onClick={() => handlePreview(f)} style={{ padding: '6px 14px', borderRadius: 999 }}>
                   👁 查看
                 </button>
-
                 <button className="glass" onClick={() => handleDownload(f)} style={{ padding: '6px 14px', borderRadius: 999 }}>
                   {downloadingId === f.id ? '下载中…' : '⬇️ 下载'}
                 </button>
@@ -211,33 +234,12 @@ export default function Home() {
           <div
             onClick={e => e.stopPropagation()}
             className="glass"
-            style={{
-              width: 'min(920px,96vw)',
-              maxHeight: '88vh',
-              overflow: 'auto',
-              padding: 22,
-            }}
+            style={{ width: 'min(920px,96vw)', maxHeight: '88vh', overflow: 'auto', padding: 22 }}
           >
-            <h3 style={{ marginBottom: 14 }}>
-              👁 {previewFile.display_name || previewFile.name}
-            </h3>
-
-            {previewType === 'image' && (
-              <img src={`/api/download?id=${previewFile.id}`} style={{ width: '100%' }} />
-            )}
-
-            {previewType === 'video' && (
-              <video
-                src={`/api/download?id=${previewFile.id}`}
-                controls
-                style={{ width: '100%' }}
-              />
-            )}
-
-            {previewType === 'text' && (
-              <pre style={{ whiteSpace: 'pre-wrap' }}>{textContent}</pre>
-            )}
-
+            <h3 style={{ marginBottom: 14 }}>👁 {previewFile.display_name || previewFile.name}</h3>
+            {previewType === 'image' && <img src={`/api/download?id=${previewFile.id}`} style={{ width: '100%' }} />}
+            {previewType === 'video' && <video src={`/api/download?id=${previewFile.id}`} controls style={{ width: '100%' }} />}
+            {previewType === 'text' && <pre style={{ whiteSpace: 'pre-wrap' }}>{textContent}</pre>}
             {previewType === 'other' && <p>该文件不支持在线预览，请下载查看。</p>}
           </div>
         </div>
