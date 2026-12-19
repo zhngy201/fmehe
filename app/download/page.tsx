@@ -77,6 +77,60 @@ type BlockState = {
   mainLanded: boolean;
 };
 
+type TextParticle = {
+  sx: number; sy: number;
+  tx: number; ty: number;
+  elapsed: number;
+  duration: number;
+  delay: number;
+  color: string;
+  size: number;
+  phase: 'fly' | 'settle' | 'fade';
+  fadeElapsed: number;
+  fadeVx: number;
+  fadeVy: number;
+};
+
+type TextFirework = {
+  particles: TextParticle[];
+  bornAt: number;
+};
+
+function sampleTextPoints(
+  text: string,
+  fontSize: number,
+  w: number,
+  h: number
+): { x: number; y: number }[] {
+  if (typeof document === 'undefined') return [];
+
+  const off = document.createElement('canvas');
+  off.width = w;
+  off.height = h;
+  const octx = off.getContext('2d');
+  if (!octx) return [];
+
+  octx.fillStyle = '#fff';
+  octx.font = `bold ${fontSize}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+  octx.textAlign = 'center';
+  octx.textBaseline = 'middle';
+  octx.fillText(text, w / 2, h / 2);
+
+  const img = octx.getImageData(0, 0, w, h).data;
+  const points: { x: number; y: number }[] = [];
+  const step = 3;
+
+  for (let y = 0; y < h; y += step) {
+    for (let x = 0; x < w; x += step) {
+      const idx = (y * w + x) * 4;
+      if (img[idx + 3] > 100) {
+        points.push({ x, y });
+      }
+    }
+  }
+  return points;
+}
+
 export default function DownloadPage() {
   const [apps, setApps] = useState<AppItem[]>([]);
   const [clicked, setClicked] = useState(false);
@@ -88,6 +142,7 @@ export default function DownloadPage() {
   const [eggModal, setEggModal] = useState(false);
   const [eggBanner, setEggBanner] = useState('');
   const [isNewYearDay, setIsNewYearDay] = useState(false);
+  const [luckySign, setLuckySign] = useState('');
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -98,10 +153,13 @@ export default function DownloadPage() {
     mars: [] as MarsParticle[],
     flashes: [] as Flash[],
     bgFireworks: [] as BgFirework[],
+    textFireworks: [] as TextFirework[],
     nextBgTime: Infinity,
     blocks: [] as BlockState[],
     bgLimit: 5,
     dense: false,
+    bgCount: 0,
+    spawnTextFirework: null as ((cx: number, cy: number) => void) | null,
   });
 
   useEffect(() => {
@@ -111,7 +169,6 @@ export default function DownloadPage() {
       .catch(() => {});
   }, []);
 
-  // 元旦当天判断 + 第一签
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
@@ -124,6 +181,7 @@ export default function DownloadPage() {
       if (!localStorage.getItem(key)) {
         localStorage.setItem(key, '1');
         const sign = LUCKY_SIGNS[Math.floor(Math.random() * LUCKY_SIGNS.length)];
+        setLuckySign(sign);
         setEggBanner(sign);
         setTimeout(() => setEggBanner(''), 9000);
       }
@@ -135,13 +193,23 @@ export default function DownloadPage() {
     newYearTriggeredRef.current = true;
 
     setCelebrating(true);
-    setEggModal(true);
+    setLuckySign(
+      luckySign || LUCKY_SIGNS[Math.floor(Math.random() * LUCKY_SIGNS.length)]
+    );
 
     stateRef.current.dense = true;
     stateRef.current.bgLimit = 9;
     stateRef.current.nextBgTime = performance.now() + 60;
 
-    // 20 秒后恢复
+    const spawn = stateRef.current.spawnTextFirework;
+    if (spawn) {
+      setTimeout(() => spawn(window.innerWidth / 2, window.innerHeight * 0.42), 300);
+      setTimeout(() => spawn(window.innerWidth / 2, window.innerHeight * 0.42), 900);
+      setTimeout(() => spawn(window.innerWidth / 2, window.innerHeight * 0.42), 1500);
+    }
+
+    setTimeout(() => setEggModal(true), 2600);
+
     setTimeout(() => {
       stateRef.current.dense = false;
       stateRef.current.bgLimit = 5;
@@ -149,18 +217,7 @@ export default function DownloadPage() {
   };
 
   useEffect(() => {
-    const getTarget = () => {
-      const now = new Date();
-      const y = now.getFullYear();
-      // 如果现在已经是 1 月 1 日，目标为明年；否则今年元旦
-      const isJan1Today = now.getMonth() === 0 && now.getDate() === 1;
-      if (isJan1Today) {
-        return new Date(y + 1, 0, 1, 0, 0, 0);
-      }
-      return new Date(y + 1, 0, 1, 0, 0, 0);
-    };
-
-    const target = getTarget();
+    const target = new Date(new Date().getFullYear() + 1, 0, 1, 0, 0, 0);
 
     const tick = () => {
       const diff = target.getTime() - Date.now();
@@ -307,6 +364,57 @@ export default function DownloadPage() {
       }, 2100);
     };
 
+    // 文字烟花：从爆炸中心飞向“新年快乐”文字点
+    const spawnTextFirework = (cx: number, cy: number) => {
+      const fontSize = Math.min(width * 0.14, 110);
+      const points = sampleTextPoints('新年快乐', fontSize, width, height);
+      if (points.length === 0) return;
+
+      let sampled = points;
+      if (points.length > 320) {
+        sampled = [];
+        const step = points.length / 320;
+        for (let i = 0; i < 320; i++) {
+          sampled.push(points[Math.floor(i * step)]);
+        }
+      }
+
+      const particles: TextParticle[] = sampled.map(pt => ({
+        sx: cx + (Math.random() - 0.5) * 26,
+        sy: cy + (Math.random() - 0.5) * 26,
+        tx: pt.x,
+        ty: pt.y,
+        elapsed: 0,
+        duration: 1.2 + Math.random() * 0.4,
+        delay: Math.random() * 0.25,
+        color: Math.random() < 0.55
+          ? '#FFD700'
+          : PALETTE[Math.floor(Math.random() * PALETTE.length)],
+        size: 2 + Math.random() * 1.4,
+        phase: 'fly',
+        fadeElapsed: 0,
+        fadeVx: 0,
+        fadeVy: 0,
+      }));
+
+      stateRef.current.textFireworks.push({
+        particles,
+        bornAt: performance.now(),
+      });
+
+      // 中心白闪
+      stateRef.current.flashes.push({
+        x: cx,
+        y: cy,
+        color: '#FFFFFF',
+        bornAt: performance.now(),
+        life: 0.5,
+        size: 100,
+      });
+    };
+
+    stateRef.current.spawnTextFirework = spawnTextFirework;
+
     const spawnBgFirework = () => {
       if (stateRef.current.bgFireworks.length >= stateRef.current.bgLimit) return;
 
@@ -434,14 +542,22 @@ export default function DownloadPage() {
       ctx.clearRect(0, 0, width, height);
       ctx.globalCompositeOperation = 'lighter';
 
-      // 背景烟花节奏：平时 0.7–1.3s，彩蛋时 0.25–0.55s
+      // 背景烟花节奏
       if (now >= stateRef.current.nextBgTime) {
-        spawnBgFirework();
-        if (stateRef.current.dense) {
-          stateRef.current.nextBgTime = now + 250 + Math.random() * 300;
+        stateRef.current.bgCount++;
+        const shouldText =
+          !stateRef.current.dense && stateRef.current.bgCount % 6 === 0;
+
+        if (shouldText) {
+          spawnTextFirework(width / 2, height * 0.42);
         } else {
-          stateRef.current.nextBgTime = now + 700 + Math.random() * 600;
+          spawnBgFirework();
         }
+
+        stateRef.current.nextBgTime =
+          now +
+          (stateRef.current.dense ? 250 : 700) +
+          Math.random() * (stateRef.current.dense ? 300 : 600);
       }
 
       // 背景烟花
@@ -528,6 +644,75 @@ export default function DownloadPage() {
 
             ctx.beginPath();
             ctx.arc(p.x, p.y, p.size * 0.75, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+
+      // 文字烟花
+      for (let i = stateRef.current.textFireworks.length - 1; i >= 0; i--) {
+        const tf = stateRef.current.textFireworks[i];
+        const age = (now - tf.bornAt) / 1000;
+
+        if (age > 6.5) {
+          stateRef.current.textFireworks.splice(i, 1);
+          continue;
+        }
+
+        for (const p of tf.particles) {
+          if (p.delay > 0) {
+            p.delay -= dt;
+            continue;
+          }
+
+          p.elapsed += dt;
+
+          if (p.phase === 'fly') {
+            const t = Math.min(1, p.elapsed / p.duration);
+            const e = easeOutCubic(t);
+            const x = p.sx + (p.tx - p.sx) * e;
+            const y = p.sy + (p.ty - p.sy) * e;
+
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = p.color;
+            ctx.beginPath();
+            ctx.arc(x, y, p.size, 0, Math.PI * 2);
+            ctx.fill();
+
+            if (t >= 1) {
+              p.phase = 'settle';
+              p.elapsed = 0;
+            }
+          } else if (p.phase === 'settle') {
+            const flicker =
+              0.75 + 0.25 * Math.sin(now / 120 + p.tx * 0.05 + p.ty * 0.05);
+
+            ctx.globalAlpha = flicker;
+            ctx.fillStyle = p.color;
+            ctx.beginPath();
+            ctx.arc(p.tx, p.ty, p.size * 1.15, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.globalAlpha = flicker * 0.3;
+            ctx.beginPath();
+            ctx.arc(p.tx, p.ty, p.size * 2.2, 0, Math.PI * 2);
+            ctx.fill();
+
+            if (p.elapsed > 2) {
+              p.phase = 'fade';
+              p.elapsed = 0;
+              p.fadeVx = (Math.random() - 0.5) * 20;
+              p.fadeVy = -8 - Math.random() * 18;
+            }
+          } else {
+            const t = Math.min(1, p.elapsed / 1.6);
+            const x = p.tx + p.fadeVx * t * 2;
+            const y = p.ty + p.fadeVy * t * 2 + t * t * 30;
+
+            ctx.globalAlpha = 1 - t;
+            ctx.fillStyle = p.color;
+            ctx.beginPath();
+            ctx.arc(x, y, p.size * (1 - t * 0.5), 0, Math.PI * 2);
             ctx.fill();
           }
         }
@@ -838,14 +1023,14 @@ export default function DownloadPage() {
             🎆 点击屏幕任意位置
           </div>
           <div style={{ opacity: 0.82, color: '#DCE5FF', textAlign: 'center', padding: '0 20px' }}>
-            烟花在点击处炸开，火星四散，内容从落点长出并归位
+            点击有惊喜，
           </div>
         </div>
 
         <div ref={contentRef} className="ny-content">
           <div data-fw style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <div style={{ fontWeight: 800, letterSpacing: 1, color: '#EAF2FF' }}>
-              {isNewYearDay ? '🎊 Glass Hub · 元旦快乐' : '✨ Glass Hub · 跨年夜'}
+              {isNewYearDay ? '🎊 软件下载页 · 元旦快乐' : '✨ 软件下载页'}
             </div>
             <div style={{ display: 'flex', gap: 10 }}>
               <Link href="/" className="glass" style={{ padding: '8px 16px', borderRadius: 999, color: '#E8ECFF' }}>🏠 首页</Link>
@@ -863,7 +1048,7 @@ export default function DownloadPage() {
             <p style={{ opacity: 0.84, color: '#D9E3FF', marginTop: 10 }}>
               {isNewYearDay
                 ? '新的一年，新的资源，新的开始'
-                : '烟花盛放的瞬间，下载按钮飞回原位'}
+                : '烟花盛放的美，跨年的约定'}
             </p>
           </div>
 
@@ -909,9 +1094,9 @@ export default function DownloadPage() {
               </>
             ) : (
               <>
-                <h2 style={{ color: '#F3F6FF' }}>📱 客户端即将发布</h2>
+                <h2 style={{ color: '#F3F6FF' }}>📱 客户端正在开发</h2>
                 <p style={{ marginTop: 10, color: '#DCE5FF', opacity: 0.85 }}>
-                  后台发布版本后这里会出现下载按钮
+                  后台软件待发布
                 </p>
               </>
             )}
@@ -927,7 +1112,7 @@ export default function DownloadPage() {
                 Happy New Year · {new Date().getFullYear()}
               </p>
               <p style={{ color: '#FFE8A3', fontSize: 0.95, lineHeight: 1.7, marginBottom: 22 }}>
-                {LUCKY_SIGNS[Math.floor(Math.random() * LUCKY_SIGNS.length)]}
+                {luckySign || LUCKY_SIGNS[0]}
               </p>
               <button
                 className="glass"
