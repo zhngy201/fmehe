@@ -345,33 +345,29 @@ export default function Admin() {
     <div className="glass" style={{ padding: 28, maxWidth: 1000, margin: '0 auto' }}>
       <h2 style={{ marginBottom: 18 }}>🛠️ 管理面板</h2>
 
-      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 24 }}>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 24 }}>
         {[
-  ['posts', '📝 发文章'],
-  ...(myRole === 'admin'
-    ? [
-        ['files', '📁 管文件'],
-        ['announce', '📢 管公告'],
-        ['users', '👥 管用户'],
-        ['appeals', '📩 申诉'],
-        ['apps', '📱 管软件'],
-      ]
-    : []),
-].map(([id, label]) => (
-  <button
-    key={id as string}
-    className="glass"
-    onClick={() => setTab(id as any)}
-    style={{
-      padding: '8px 16px',
-      borderRadius: 999,
-      cursor: 'pointer',
-      color: tab === id ? '#7cc4ff' : '#fff',
-    }}
-  >
-    {label}
-  </button>
-))}
+          ['posts', '📝 发文章'],
+          ...(myRole === 'admin'
+            ? [
+                ['files', '📁 管文件'],
+                ['announce', '📢 管公告'],
+                ['users', '👥 管用户'],
+                ['appeals', '📩 申诉'],
+                ['apps', '📱 管软件'],
+              ]
+            : []),
+        ].map(([id, label]) => (
+          <button
+            key={id as string}
+            className="glass"
+            onClick={() => setTab(id as any)}
+            style={{
+              padding: '8px 16px',
+              borderRadius: 999,
+              cursor: 'pointer',
+              color: tab === id ? '#7cc4ff' : '#fff',
+            }}
           >
             {label}
           </button>
