@@ -63,7 +63,7 @@ export const onRequestGet = async ({ env, request }) => {
     const folder = urlObj.searchParams.get('folder');
 
     let sql =
-      'SELECT id, name, display_name, folder, size, mime, created_at FROM files';
+      'SELECT id, name, display_name, folder, size, mime, user_id, created_at FROM files';
     const params: any[] = [];
 
     if (folder) {
@@ -80,8 +80,11 @@ export const onRequestGet = async ({ env, request }) => {
   }
 };
 
-export const onRequestDelete = async ({ env, request }) => {
+export const onRequestDelete = async ({ env, request, data }: any) => {
   try {
+    const user = data?.user;
+    if (!user) return Response.json({ error: '未登录' }, { status: 401 });
+
     const urlObj = new URL(request.url);
     let id = urlObj.searchParams.get('id');
 
@@ -90,18 +93,21 @@ export const onRequestDelete = async ({ env, request }) => {
       id = body.id;
     }
 
-    if (!id) {
-      return Response.json({ error: '缺少文件 ID' }, { status: 400 });
-    }
+    if (!id) return Response.json({ error: '缺少文件 ID' }, { status: 400 });
 
     const file: any = await env.DB.prepare(
-      'SELECT r2_key FROM files WHERE id = ?'
+      'SELECT r2_key, user_id FROM files WHERE id = ?'
     )
       .bind(id)
       .first();
 
-    if (!file) {
-      return Response.json({ error: '文件不存在' }, { status: 404 });
+    if (!file) return Response.json({ error: '文件不存在' }, { status: 404 });
+
+    const isAdmin = user.role === 'admin';
+    const isOwner = file.user_id === user.id;
+
+    if (!isAdmin && !isOwner) {
+      return Response.json({ error: '只能删除自己的文件' }, { status: 403 });
     }
 
     const accessKey = '005e608303e241400000000003';
@@ -125,7 +131,7 @@ export const onRequestDelete = async ({ env, request }) => {
       );
       await fetch(b2Url, { method: 'DELETE', headers });
     } catch {
-      // B2 删除失败也继续删数据库，避免卡死
+      // B2 删除失败也继续删数据库
     }
 
     await env.DB.prepare('DELETE FROM files WHERE id = ?').bind(id).run();
