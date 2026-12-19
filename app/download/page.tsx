@@ -176,7 +176,7 @@ export default function DownloadPage() {
 
       requestAnimationFrame(() => {
         el.style.transition =
-          'transform 1.4s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.7s ease';
+          'transform 2s cubic-bezier(0.22, 1, 0.36, 1), opacity 1.2s ease-out';
         el.style.transform = 'translate3d(0, 0, 0) scale(1)';
         el.style.opacity = '1';
       });
@@ -184,7 +184,7 @@ export default function DownloadPage() {
       setTimeout(() => {
         el.style.willChange = 'auto';
         el.style.zIndex = '';
-      }, 1500);
+      }, 2100);
     };
 
     const spawnBgFirework = () => {
@@ -215,56 +215,40 @@ export default function DownloadPage() {
       const cx = e.clientX;
       const cy = e.clientY;
 
+      // 主烟花
       stateRef.current.bursts.push(...createBurst(cx, cy, 50, 4.2, 0.03));
 
-      const els = contentRef.current?.querySelectorAll('[data-fw]');
-      const placed: { x: number; y: number }[] = [];
+      const els = Array.from(
+        contentRef.current?.querySelectorAll('[data-fw]') || []
+      ) as HTMLElement[];
+      const n = els.length;
 
-      const pickLanding = (centerX: number, centerY: number) => {
-        for (let attempt = 0; attempt < 12; attempt++) {
-          const angle = Math.random() * Math.PI * 2;
-          const dist = 160 + Math.random() * 140;
-          let lx = centerX + Math.cos(angle) * dist;
-          let ly = centerY + Math.sin(angle) * dist;
+      // 落点从点击位置向外均匀辐射
+      els.forEach((el, i) => {
+        const baseAngle = (Math.PI * 2 * i) / Math.max(1, n);
+        const angle = baseAngle + (Math.random() - 0.5) * 0.25;
+        const dist = 90 + Math.random() * 80;
 
-          lx = Math.max(60, Math.min(width - 60, lx));
-          ly = Math.max(80, Math.min(height - 80, ly));
+        let lx = cx + Math.cos(angle) * dist;
+        let ly = cy + Math.sin(angle) * dist;
+        lx = Math.max(40, Math.min(width - 40, lx));
+        ly = Math.max(60, Math.min(height - 60, ly));
 
-          const overlap = placed.some(p => Math.hypot(p.x - lx, p.y - ly) < 100);
-          if (!overlap) {
-            placed.push({ x: lx, y: ly });
-            return { x: lx, y: ly };
-          }
-        }
-        const fallbackX = Math.max(60, Math.min(width - 60, centerX + (Math.random() - 0.5) * 200));
-        const fallbackY = Math.max(80, Math.min(height - 80, centerY - 140));
-        placed.push({ x: fallbackX, y: fallbackY });
-        return { x: fallbackX, y: fallbackY };
-      };
-
-      Array.from(els || []).forEach(el => {
-        const rect = el.getBoundingClientRect();
-        if (rect.width === 0 && rect.height === 0) return;
-
-        const centerX = rect.left + rect.width / 2;
-        const centerY = rect.top + rect.height / 2;
-
-        const { x: lx, y: ly } = pickLanding(centerX, centerY);
-        const mx = (cx + lx) / 2 + (Math.random() - 0.5) * 100;
-        const my = (cy + ly) / 2 - 60 - Math.random() * 60;
+        const mx = (cx + lx) / 2 + (Math.random() - 0.5) * 30;
+        const my = (cy + ly) / 2 - 20 - Math.random() * 20;
 
         stateRef.current.mars.push({
-          sx: cx + (Math.random() - 0.5) * 30,
-          sy: cy + (Math.random() - 0.5) * 30,
+          sx: cx + (Math.random() - 0.5) * 15,
+          sy: cy + (Math.random() - 0.5) * 15,
           cx: mx, cy: my,
           tx: lx, ty: ly,
           elapsed: 0,
-          duration: 1.1 + Math.random() * 0.4,
-          delay: Math.random() * 0.2,
+          duration: 0.9 + Math.random() * 0.4,
+          delay: i * 0.05,
           color: PALETTE[Math.floor(Math.random() * PALETTE.length)],
           size: 3.5,
           trail: [],
-          targetEl: el as HTMLElement,
+          targetEl: el,
         });
       });
 
@@ -591,7 +575,7 @@ export default function DownloadPage() {
             🎆 点击屏幕任意位置
           </div>
           <div style={{ opacity: 0.82, color: '#DCE5FF', textAlign: 'center', padding: '0 20px' }}>
-            烟花炸开，火星落到哪里，内容就从哪里长出来
+            烟花在点击处炸开，火星四散，内容从落点长出并归位
           </div>
         </div>
 
