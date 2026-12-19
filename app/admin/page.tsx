@@ -38,32 +38,28 @@ export default function Admin() {
   const [appChangelog, setAppChangelog] = useState('');
   const [appUrl, setAppUrl] = useState('');
   const [appMsg, setAppMsg] = useState('');
-
+  const [myRole, setMyRole] = useState('user');
+  
   const token = () => localStorage.getItem('token') || '';
 
   useEffect(() => {
-    const t = localStorage.getItem('token');
-    if (!t) {
-      router.push('/login');
-      return;
-    }
-    try {
-  const payload = JSON.parse(atob(t.split('.')[1]));
-
-  if (payload.role !== 'admin') {
-    localStorage.removeItem('token');
-    router.replace('/');
+  const t = localStorage.getItem('token');
+  if (!t) {
+    router.push('/login');
     return;
   }
 
-  setMyId(payload.id);
-} catch {
-  localStorage.removeItem('token');
-  router.replace('/login');
-  return;
-}
-    refresh();
-  }, [router]);
+  try {
+    const payload = JSON.parse(atob(t.split('.')[1]));
+    setMyId(payload.id);
+    setMyRole(payload.role || 'user');
+  } catch {
+    router.push('/login');
+    return;
+  }
+
+  refresh();
+}, [router]);
 
   const refresh = async () => {
     fetch('/api/posts')
