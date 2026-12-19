@@ -5,7 +5,7 @@ export const onRequestGet = async ({ env, request }) => {
     if (!id) return Response.json({ error: '缺少文章 ID' }, { status: 400 });
 
     const post: any = await env.DB.prepare(
-      'SELECT id, title, content, cover, book_id, password_hash, created_at FROM posts WHERE id = ?'
+      'SELECT id, title, content, cover, images, book_id, password_hash, created_at FROM posts WHERE id = ?'
     )
       .bind(id)
       .first();
@@ -13,20 +13,21 @@ export const onRequestGet = async ({ env, request }) => {
     if (!post) return Response.json({ error: '文章不存在' }, { status: 404 });
 
     if (post.password_hash) {
-      return Response.json({ ...post, content: null, locked: true });
+      return Response.json({ ...post, content: null, images: null, locked: true });
     }
 
     return Response.json(post);
   } catch (e: any) {
-    return Response.json({ error: '读取文章失败', message: e.message }, { status: 500 });
+    return Response.json({ error: e.message }, { status: 500 });
   }
 };
 
 export const onRequestPost = async ({ env, request }) => {
   try {
     const { id, password } = await request.json();
+
     const post: any = await env.DB.prepare(
-      'SELECT id, title, content, password_hash FROM posts WHERE id = ?'
+      'SELECT id, title, content, images, password_hash FROM posts WHERE id = ?'
     )
       .bind(id)
       .first();
@@ -37,6 +38,6 @@ export const onRequestPost = async ({ env, request }) => {
 
     return Response.json({ ...post, locked: false });
   } catch (e: any) {
-    return Response.json({ error: '解锁失败', message: e.message }, { status: 500 });
+    return Response.json({ error: e.message }, { status: 500 });
   }
 };
