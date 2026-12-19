@@ -60,6 +60,7 @@ type BgFirework = {
   exploded: boolean;
   explodedAt: number;
   particles: BurstParticle[];
+  trail: { x: number; y: number }[];
 };
 
 type BlockState = {
@@ -164,6 +165,49 @@ export default function DownloadPage() {
       return arr;
     };
 
+    // 背景烟花爆炸：双环（彩色外层 + 白色内层）
+    const createBgBurst = (x: number, y: number) => {
+      const mainColor = PALETTE[Math.floor(Math.random() * PALETTE.length)];
+      const secondary = PALETTE[Math.floor(Math.random() * PALETTE.length)];
+      const arr: BurstParticle[] = [];
+
+      const outerCount = 46;
+      for (let i = 0; i < outerCount; i++) {
+        const a = (Math.PI * 2 * i) / outerCount + Math.random() * 0.2;
+        const sp = 3.2 + Math.random() * 2.4;
+        arr.push({
+          x, y,
+          vx: Math.cos(a) * sp,
+          vy: Math.sin(a) * sp,
+          alpha: 1,
+          decay: 0.012 + Math.random() * 0.008,
+          color: Math.random() < 0.7 ? mainColor : secondary,
+          size: 1.5 + Math.random() * 1.3,
+          gravity: 0.03,
+          trail: [],
+        });
+      }
+
+      const innerCount = 20;
+      for (let i = 0; i < innerCount; i++) {
+        const a = (Math.PI * 2 * i) / innerCount + Math.random() * 0.3;
+        const sp = 1 + Math.random() * 1.4;
+        arr.push({
+          x, y,
+          vx: Math.cos(a) * sp,
+          vy: Math.sin(a) * sp,
+          alpha: 1,
+          decay: 0.03 + Math.random() * 0.015,
+          color: '#FFFFFF',
+          size: 2 + Math.random() * 1.2,
+          gravity: 0.02,
+          trail: [],
+        });
+      }
+
+      return arr;
+    };
+
     const triggerFlyIn = (el: HTMLElement, landingX: number, landingY: number) => {
       const rect = el.getBoundingClientRect();
       const centerX = rect.left + rect.width / 2;
@@ -196,10 +240,11 @@ export default function DownloadPage() {
     };
 
     const spawnBgFirework = () => {
-      if (stateRef.current.bgFireworks.length >= 3) return;
+      if (stateRef.current.bgFireworks.length >= 5) return;
+
       const startX = width * (0.1 + Math.random() * 0.8);
-      const targetX = startX + (Math.random() - 0.5) * 200;
-      const targetY = height * (0.15 + Math.random() * 0.28);
+      const targetX = startX + (Math.random() - 0.5) * 220;
+      const targetY = height * (0.15 + Math.random() * 0.3);
 
       stateRef.current.bgFireworks.push({
         startX,
@@ -207,11 +252,12 @@ export default function DownloadPage() {
         targetX,
         targetY,
         riseElapsed: 0,
-        riseDuration: 1.1 + Math.random() * 0.5,
+        riseDuration: 0.75 + Math.random() * 0.35,
         color: PALETTE[Math.floor(Math.random() * PALETTE.length)],
         exploded: false,
         explodedAt: 0,
         particles: [],
+        trail: [],
       });
     };
 
@@ -224,7 +270,6 @@ export default function DownloadPage() {
       const cx = e.clientX - canvasRect.left;
       const cy = e.clientY - canvasRect.top;
 
-      // 起点白闪
       stateRef.current.flashes.push({
         x: cx, y: cy,
         color: '#FFFFFF',
@@ -233,7 +278,6 @@ export default function DownloadPage() {
         size: 90,
       });
 
-      // 主烟花
       stateRef.current.bursts.push(...createBurst(cx, cy, 38, 4.2, 0.03));
 
       const els = Array.from(
@@ -259,7 +303,6 @@ export default function DownloadPage() {
         const mx = (cx + lx) / 2 + (Math.random() - 0.5) * 24;
         const my = (cy + ly) / 2 - 16 - Math.random() * 20;
 
-        // 主火星
         stateRef.current.mars.push({
           sx: cx + (Math.random() - 0.5) * 10,
           sy: cy + (Math.random() - 0.5) * 10,
@@ -276,9 +319,7 @@ export default function DownloadPage() {
           blockIndex: i,
         });
 
-        // 伴随火星（只闪光，不触发内容）
-        const companionCount = 2;
-        for (let c = 0; c < companionCount; c++) {
+        for (let c = 0; c < 2; c++) {
           const ca = angle + (Math.random() - 0.5) * 0.5;
           const cd = dist * (0.7 + Math.random() * 0.5);
           let clx = cx + Math.cos(ca) * cd;
@@ -307,7 +348,8 @@ export default function DownloadPage() {
         }
       });
 
-      stateRef.current.nextBgTime = performance.now() + 900;
+      // 点击后 300ms 就出第一发背景烟花，之后持续
+      stateRef.current.nextBgTime = performance.now() + 300;
     };
 
     window.addEventListener('pointerdown', handlePointerDown);
@@ -325,9 +367,10 @@ export default function DownloadPage() {
       ctx.clearRect(0, 0, width, height);
       ctx.globalCompositeOperation = 'lighter';
 
+      // 背景烟花：更频繁 0.7–1.3s 一发
       if (stateRef.current.started && now >= stateRef.current.nextBgTime) {
         spawnBgFirework();
-        stateRef.current.nextBgTime = now + 1700 + Math.random() * 1200;
+        stateRef.current.nextBgTime = now + 700 + Math.random() * 600;
       }
 
       // 背景烟花
@@ -341,28 +384,44 @@ export default function DownloadPage() {
           const x = fw.startX + (fw.targetX - fw.startX) * e;
           const y = fw.startY + (fw.targetY - fw.startY) * e;
 
+          fw.trail.push({ x, y });
+          if (fw.trail.length > 8) fw.trail.shift();
+
+          ctx.globalAlpha = 0.9;
+          ctx.strokeStyle = fw.color;
+          ctx.lineWidth = 2;
+          ctx.lineCap = 'round';
+          if (fw.trail.length > 1) {
+            ctx.beginPath();
+            ctx.moveTo(fw.trail[0].x, fw.trail[0].y);
+            for (let j = 1; j < fw.trail.length; j++) {
+              ctx.lineTo(fw.trail[j].x, fw.trail[j].y);
+            }
+            ctx.stroke();
+          }
+
           ctx.globalAlpha = 1;
-          ctx.fillStyle = fw.color;
+          ctx.fillStyle = '#FFF8DC';
           ctx.beginPath();
           ctx.arc(x, y, 2.5, 0, Math.PI * 2);
           ctx.fill();
 
-          ctx.globalAlpha = 0.35;
-          ctx.beginPath();
-          ctx.moveTo(x, y);
-          ctx.lineTo(x, y + 18);
-          ctx.strokeStyle = fw.color;
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-
           if (t >= 1) {
             fw.exploded = true;
             fw.explodedAt = now;
-            fw.particles = createBurst(fw.targetX, fw.targetY, 40, 3.6, 0.03);
+            fw.particles = createBgBurst(fw.targetX, fw.targetY);
+            stateRef.current.flashes.push({
+              x: fw.targetX,
+              y: fw.targetY,
+              color: fw.color,
+              bornAt: now,
+              life: 0.35,
+              size: 40,
+            });
           }
         } else {
           const age = (now - fw.explodedAt) / 1000;
-          if (age > 2.6) {
+          if (age > 1.8) {
             stateRef.current.bgFireworks.splice(i, 1);
             continue;
           }
@@ -379,7 +438,7 @@ export default function DownloadPage() {
             if (p.alpha <= 0) continue;
 
             p.trail.push({ x: p.x, y: p.y });
-            if (p.trail.length > 5) p.trail.shift();
+            if (p.trail.length > 6) p.trail.shift();
 
             ctx.globalAlpha = Math.max(0, p.alpha);
             ctx.strokeStyle = p.color;
