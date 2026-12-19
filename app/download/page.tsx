@@ -30,9 +30,10 @@ const LUCKY_SIGNS = [
 const BLESS_TEXTS = ['新年快乐', '万事如意', '心想事成', '大吉大利', '阖家幸福'];
 
 const MAX_TEXT_POINTS = 1200;
-const FLY_END = 1.4;
-const STABLE_END = 3.2;
-const FADE_DUR = 1.4;
+const FLY_END = 1.05;
+const CROSS_END = 1.55;
+const STABLE_END = 5.0;
+const FADE_END = 6.4;
 
 type Kind = 'peony' | 'chrysanthemum' | 'willow' | 'ring';
 
@@ -100,53 +101,92 @@ type TextParticle = {
   delay: number;
   color: string;
   size: number;
-  fadeElapsed: number;
-  fadeVx: number;
-  fadeVy: number;
-  fadeInit: boolean;
+};
+
+type StarDust = {
+  x: number; y: number;
+  vx: number; vy: number;
+  size: number;
+  bornAt: number;
+  life: number;
+  color: string;
+  swayPhase: number;
+};
+
+type FadeParticle = {
+  x: number; y: number;
+  vx: number; vy: number;
+  size: number;
+  color: string;
 };
 
 type TextFirework = {
   particles: TextParticle[];
+  starDusts: StarDust[];
+  fadeParticles: FadeParticle[];
+  fadeInit: boolean;
+  lastAmbientAt: number;
   bornAt: number;
   text: string;
   centerY: number;
 };
 
 const textPointCache = new Map<string, { x: number; y: number }[]>();
-const textImageCache = new Map<string, HTMLCanvasElement>();
+const textImageCache = new Map<string, { sharp: HTMLCanvasElement; glow: HTMLCanvasElement }>();
 
-function getTextImage(text: string, w: number, h: number, centerY: number) {
+function getTextImages(text: string, w: number, h: number, centerY: number) {
   const key = `${text}|${w}|${h}|${Math.round(centerY)}`;
   const cached = textImageCache.get(key);
   if (cached) return cached;
 
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  const cctx = c.getContext('2d');
-  if (!cctx) return null;
-
   const maxWidth = Math.min(w * 0.86, 900);
   const fontSize = Math.min(maxWidth / text.length, 140);
+  const fontStr = `900 ${fontSize}px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif`;
 
-  cctx.font = `900 ${fontSize}px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif`;
-  cctx.textAlign = 'center';
-  cctx.textBaseline = 'middle';
+  // sharp：金色渐变 + 白芯
+  const sharp = document.createElement('canvas');
+  sharp.width = w;
+  sharp.height = h;
+  const sctx = sharp.getContext('2d');
+  if (!sctx) return null;
+  sctx.font = fontStr;
+  sctx.textAlign = 'center';
+  sctx.textBaseline = 'middle';
 
-  cctx.shadowColor = '#FFB700';
-  cctx.shadowBlur = fontSize * 0.35;
-  cctx.fillStyle = '#FFD700';
-  cctx.fillText(text, w / 2, centerY);
-  cctx.fillText(text, w / 2, centerY);
+  const grad = sctx.createLinearGradient(0, centerY - fontSize * 0.55, 0, centerY + fontSize * 0.55);
+  grad.addColorStop(0, '#FFF8DC');
+  grad.addColorStop(0.5, '#FFD700');
+  grad.addColorStop(1, '#FFA500');
 
-  cctx.shadowColor = '#FFFFFF';
-  cctx.shadowBlur = fontSize * 0.06;
-  cctx.fillStyle = '#FFFFFF';
-  cctx.fillText(text, w / 2, centerY);
+  sctx.fillStyle = grad;
+  sctx.fillText(text, w / 2, centerY);
 
-  textImageCache.set(key, c);
-  return c;
+  sctx.shadowColor = '#FFF8DC';
+  sctx.shadowBlur = fontSize * 0.06;
+  sctx.fillStyle = '#FFFFFF';
+  sctx.globalAlpha = 0.7;
+  sctx.fillText(text, w / 2, centerY);
+  sctx.globalAlpha = 1;
+
+  // glow：大模糊光晕
+  const glow = document.createElement('canvas');
+  glow.width = w;
+  glow.height = h;
+  const gctx = glow.getContext('2d');
+  if (!gctx) return null;
+  gctx.font = fontStr;
+  gctx.textAlign = 'center';
+  gctx.textBaseline = 'middle';
+  gctx.shadowColor = '#FFB700';
+  gctx.shadowBlur = fontSize * 0.5;
+  gctx.fillStyle = '#FFD700';
+  gctx.fillText(text, w / 2, centerY);
+  gctx.fillText(text, w / 2, centerY);
+  gctx.fillText(text, w / 2, centerY);
+
+  const result = { sharp, glow };
+  textImageCache.set(key, result);
+  return result;
 }
 
 function getTextPoints(text: string, w: number, h: number, centerY: number) {
@@ -206,6 +246,7 @@ export default function DownloadPage() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const newYearTriggeredRef = useRef(false);
+  const jan1TimerRef = useRef<number | null>(null);
 
   const stateRef = useRef({
     started: false,
@@ -218,7 +259,6 @@ export default function DownloadPage() {
     blocks: [] as BlockState[],
     bgLimit: 2,
     dense: false,
-    blessTriggered: false,
     spawnText: null as ((cx: number, cy: number, text: string) => void) | null,
   });
 
@@ -245,7 +285,23 @@ export default function DownloadPage() {
         setEggBanner(sign);
         setTimeout(() => setEggBanner(''), 9000);
       }
+
+      // 元旦当天：周期性祝福烟花
+      jan1TimerRef.current = window.setInterval(() => {
+        const spawn = stateRef.current.spawnText;
+        if (!spawn) return;
+        if (stateRef.current.textFireworks.length > 0) return;
+        const text = BLESS_TEXTS[Math.floor(Math.random() * BLESS_TEXTS.length)];
+        spawn(window.innerWidth / 2, Math.max(140, window.innerHeight * 0.28), text);
+      }, 14000);
     }
+
+    return () => {
+      if (jan1TimerRef.current) {
+        clearInterval(jan1TimerRef.current);
+        jan1TimerRef.current = null;
+      }
+    };
   }, []);
 
   const triggerBless = (text: string) => {
@@ -267,12 +323,11 @@ export default function DownloadPage() {
     stateRef.current.bgLimit = 4;
     stateRef.current.nextBgTime = performance.now() + 60;
 
-    // 随机三条不重复的祝福语，间隔 5 秒
     const pool = [...BLESS_TEXTS].sort(() => Math.random() - 0.5);
     const picks = pool.slice(0, 3);
 
     picks.forEach((text, idx) => {
-      setTimeout(() => triggerBless(text), 300 + idx * 5000);
+      setTimeout(() => triggerBless(text), 300 + idx * 6500);
     });
 
     setTimeout(() => {
@@ -545,7 +600,6 @@ export default function DownloadPage() {
       const points = getTextPoints(text, width, height, centerY);
       if (points.length === 0) return;
 
-      // 文字周围 3 发牡丹烟花配合
       const sideOffsets: [number, number][] = [
         [-width * 0.3, -height * 0.02],
         [width * 0.3, -height * 0.02],
@@ -564,21 +618,21 @@ export default function DownloadPage() {
         tx: pt.x,
         ty: pt.y,
         elapsed: 0,
-        duration: 0.9 + Math.random() * 0.25,
+        duration: 0.85 + Math.random() * 0.25,
         delay: Math.random() * 0.2,
         color: Math.random() < 0.8
           ? '#FFE8A3'
           : PALETTE[Math.floor(Math.random() * PALETTE.length)],
-        size: 1.6 + Math.random() * 0.7,
-        fadeElapsed: 0,
-        fadeVx: 0,
-        fadeVy: 0,
-        fadeInit: false,
+        size: 1.5 + Math.random() * 0.7,
       }));
 
       stateRef.current.textFireworks.length = 0;
       stateRef.current.textFireworks.push({
         particles,
+        starDusts: [],
+        fadeParticles: [],
+        fadeInit: false,
+        lastAmbientAt: 0,
         bornAt: performance.now(),
         text,
         centerY,
@@ -699,17 +753,6 @@ export default function DownloadPage() {
       });
 
       stateRef.current.nextBgTime = performance.now() + 500;
-
-      // 元旦当天首次点击：额外触发一次随机祝福
-      const now = new Date();
-      const isJan1 = now.getMonth() === 0 && now.getDate() === 1;
-      if (isJan1 && !stateRef.current.blessTriggered) {
-        stateRef.current.blessTriggered = true;
-        setTimeout(() => {
-          const text = BLESS_TEXTS[Math.floor(Math.random() * BLESS_TEXTS.length)];
-          triggerBless(text);
-        }, 1400);
-      }
     };
 
     window.addEventListener('pointerdown', handlePointerDown);
@@ -854,16 +897,30 @@ export default function DownloadPage() {
         }
       }
 
+      // 文字烟花：粒子飞行 → 交叉 → 呼吸光晕文字 + 星尘 → 淡出飘散
       for (let i = stateRef.current.textFireworks.length - 1; i >= 0; i--) {
         const tf = stateRef.current.textFireworks[i];
         const age = (now - tf.bornAt) / 1000;
 
-        if (age > FLY_END + (STABLE_END - FLY_END) + FADE_DUR + 0.6) {
+        if (age > FADE_END) {
           stateRef.current.textFireworks.splice(i, 1);
           continue;
         }
 
-        if (age < FLY_END) {
+        const crossT =
+          age < FLY_END
+            ? 0
+            : age < CROSS_END
+            ? (age - FLY_END) / (CROSS_END - FLY_END)
+            : 1;
+        const fadeOutT =
+          age > STABLE_END
+            ? Math.max(0, 1 - (age - STABLE_END) / (FADE_END - STABLE_END))
+            : 1;
+
+        // 粒子：飞行阶段 + 交叉前段
+        const particleAlpha = 1 - crossT;
+        if (particleAlpha > 0.01) {
           for (const p of tf.particles) {
             if (p.delay > 0) {
               p.delay -= dt;
@@ -871,47 +928,100 @@ export default function DownloadPage() {
             }
             p.elapsed += dt;
             const t = Math.min(1, p.elapsed / p.duration);
-            if (t >= 1) continue;
             const e = easeOutCubic(t);
             const x = p.sx + (p.tx - p.sx) * e;
             const y = p.sy + (p.ty - p.sy) * e;
 
-            ctx.globalAlpha = 1;
+            ctx.globalAlpha = particleAlpha;
             ctx.fillStyle = p.color;
-            ctx.fillRect(x - p.size * 0.75, y - p.size * 0.75, p.size * 1.5, p.size * 1.5);
+            ctx.fillRect(x - p.size, y - p.size, p.size * 2, p.size * 2);
           }
-        } else if (age < STABLE_END) {
-          const tc = getTextImage(tf.text, width, height, tf.centerY);
-          if (tc) {
-            const fadeIn = Math.min(1, (age - FLY_END) / 0.25);
-            ctx.globalAlpha = fadeIn;
-            ctx.drawImage(tc, 0, 0);
-          }
+        }
 
-          ctx.globalAlpha = 1;
-          for (let k = 0; k < 24; k++) {
-            const idx = Math.floor(Math.random() * tf.particles.length);
-            const p = tf.particles[idx];
-            const flicker = 0.4 + 0.6 * Math.random();
-            ctx.globalAlpha = flicker;
-            ctx.fillStyle = '#FFFFFF';
-            ctx.fillRect(p.tx - 1.6, p.ty - 1.6, 3.2, 3.2);
+        // 文字图像：交叉后开始，带柔和呼吸
+        if (age > FLY_END) {
+          const images = getTextImages(tf.text, width, height, tf.centerY);
+          if (images) {
+            const breath = 0.68 + 0.22 * Math.sin((now - tf.bornAt) / 340);
+            const vis = Math.min(crossT, fadeOutT);
+
+            ctx.globalAlpha = breath * vis;
+            ctx.drawImage(images.glow, 0, 0);
+
+            ctx.globalAlpha = vis;
+            ctx.drawImage(images.sharp, 0, 0);
           }
-        } else {
-          for (const p of tf.particles) {
-            if (!p.fadeInit) {
-              p.fadeInit = true;
-              p.fadeVx = (Math.random() - 0.5) * 18;
-              p.fadeVy = -5 - Math.random() * 14;
+        }
+
+        // 星尘：从文字表面缓缓飘起
+        if (age > CROSS_END && age < STABLE_END) {
+          if (now - tf.lastAmbientAt > 260) {
+            tf.lastAmbientAt = now;
+            for (let k = 0; k < 3; k++) {
+              const p = tf.particles[Math.floor(Math.random() * tf.particles.length)];
+              tf.starDusts.push({
+                x: p.tx + (Math.random() - 0.5) * 8,
+                y: p.ty + (Math.random() - 0.5) * 8,
+                vx: (Math.random() - 0.5) * 16,
+                vy: -14 - Math.random() * 22,
+                size: 1.3 + Math.random() * 1.5,
+                bornAt: now,
+                life: 1.4 + Math.random() * 1.2,
+                color: Math.random() < 0.7
+                  ? '#FFE8A3'
+                  : PALETTE[Math.floor(Math.random() * PALETTE.length)],
+                swayPhase: Math.random() * Math.PI * 2,
+              });
             }
-            p.fadeElapsed += dt;
-            const t = Math.min(1, p.fadeElapsed / FADE_DUR);
-            const x = p.tx + p.fadeVx * t * 2;
-            const y = p.ty + p.fadeVy * t * 2 + t * t * 26;
+          }
+        }
 
-            ctx.globalAlpha = 1 - t;
-            ctx.fillStyle = p.color;
-            ctx.fillRect(x - p.size * 0.7, y - p.size * 0.7, p.size * 1.4, p.size * 1.4);
+        for (let k = tf.starDusts.length - 1; k >= 0; k--) {
+          const sd = tf.starDusts[k];
+          const sdAge = (now - sd.bornAt) / 1000;
+          if (sdAge > sd.life) {
+            tf.starDusts.splice(k, 1);
+            continue;
+          }
+          const t = sdAge / sd.life;
+          const sway = Math.sin(sd.swayPhase + sdAge * 2.6) * 6;
+          const x = sd.x + sd.vx * sdAge + sway;
+          const y = sd.y + sd.vy * sdAge + sdAge * sdAge * 3;
+          const alpha = Math.sin(t * Math.PI);
+
+          ctx.globalAlpha = alpha * 0.9;
+          ctx.fillStyle = sd.color;
+          ctx.fillRect(x - sd.size, y - sd.size, sd.size * 2, sd.size * 2);
+        }
+
+        // 淡出阶段：从文字点向上飘散
+        if (age > STABLE_END) {
+          if (!tf.fadeInit) {
+            tf.fadeInit = true;
+            const sampleCount = Math.min(200, tf.particles.length);
+            for (let k = 0; k < sampleCount; k++) {
+              const p = tf.particles[Math.floor(Math.random() * tf.particles.length)];
+              tf.fadeParticles.push({
+                x: p.tx,
+                y: p.ty,
+                vx: (Math.random() - 0.5) * 30,
+                vy: -10 - Math.random() * 30,
+                size: 1.4 + Math.random() * 1.4,
+                color: Math.random() < 0.7
+                  ? '#FFE8A3'
+                  : PALETTE[Math.floor(Math.random() * PALETTE.length)],
+              });
+            }
+          }
+
+          const fadeT = (age - STABLE_END) / (FADE_END - STABLE_END);
+          for (const fp of tf.fadeParticles) {
+            const x = fp.x + fp.vx * fadeT * 2;
+            const y = fp.y + fp.vy * fadeT * 2 + fadeT * fadeT * 20;
+
+            ctx.globalAlpha = Math.max(0, (1 - fadeT) * 0.9);
+            ctx.fillStyle = fp.color;
+            ctx.fillRect(x - fp.size, y - fp.size, fp.size * 2, fp.size * 2);
           }
         }
       }
