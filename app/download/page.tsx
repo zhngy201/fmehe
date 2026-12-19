@@ -27,6 +27,56 @@ const LUCKY_SIGNS = [
   '🍀 新年第一签：bug 全清空，好运拉满格',
 ];
 
+const BLESS_TEXTS = ['新年快乐', '万事如意', '心想事成', '大吉大利', '阖家幸福'];
+
+const textPointCache = new Map<string, { x: number; y: number }[]>();
+const MAX_TEXT_POINTS = 170;
+
+function getTextPoints(text: string, w: number, h: number, centerY: number) {
+  const fontSize = Math.min((w * 0.86) / text.length, 120);
+  const key = `${text}|${Math.round(fontSize)}|${w}|${h}|${Math.round(centerY)}`;
+  const cached = textPointCache.get(key);
+  if (cached) return cached;
+
+  const off = document.createElement('canvas');
+  off.width = w;
+  off.height = h;
+  const octx = off.getContext('2d');
+  if (!octx) return [];
+
+  octx.fillStyle = '#fff';
+  octx.font = `900 ${fontSize}px "PingFang SC","Microsoft YaHei",sans-serif`;
+  octx.textAlign = 'center';
+  octx.textBaseline = 'middle';
+  octx.fillText(text, w / 2, centerY);
+
+  const img = octx.getImageData(0, 0, w, h).data;
+  const step = fontSize > 80 ? 4 : 3;
+  const points: { x: number; y: number }[] = [];
+
+  for (let y = 0; y < h; y += step) {
+    for (let x = 0; x < w; x += step) {
+      if (img[(y * w + x) * 4 + 3] > 100) {
+        points.push({ x, y });
+      }
+    }
+  }
+
+  let result = points;
+  if (points.length > MAX_TEXT_POINTS) {
+    result = [];
+    const ratio = points.length / MAX_TEXT_POINTS;
+    for (let i = 0; i < MAX_TEXT_POINTS; i++) {
+      result.push(points[Math.floor(i * ratio)]);
+    }
+  }
+
+  textPointCache.set(key, result);
+  return result;
+}
+
+type Kind = 'peony' | 'willow' | 'chrysanthemum' | 'ring';
+
 type BurstParticle = {
   x: number; y: number;
   vx: number; vy: number;
@@ -34,7 +84,9 @@ type BurstParticle = {
   color: string;
   size: number;
   gravity: number;
+  drag: number;
   trail: { x: number; y: number }[];
+  trailLen: number;
 };
 
 type MarsParticle = {
@@ -66,6 +118,7 @@ type BgFirework = {
   riseElapsed: number;
   riseDuration: number;
   color: string;
+  kind: Kind;
   exploded: boolean;
   explodedAt: number;
   particles: BurstParticle[];
@@ -85,7 +138,7 @@ type TextParticle = {
   delay: number;
   color: string;
   size: number;
-  phase: 'fly' | 'settle' | 'fade';
+  phase: 0 | 1 | 2;
   fadeElapsed: number;
   fadeVx: number;
   fadeVy: number;
@@ -95,41 +148,6 @@ type TextFirework = {
   particles: TextParticle[];
   bornAt: number;
 };
-
-function sampleTextPoints(
-  text: string,
-  fontSize: number,
-  w: number,
-  h: number
-): { x: number; y: number }[] {
-  if (typeof document === 'undefined') return [];
-
-  const off = document.createElement('canvas');
-  off.width = w;
-  off.height = h;
-  const octx = off.getContext('2d');
-  if (!octx) return [];
-
-  octx.fillStyle = '#fff';
-  octx.font = `bold ${fontSize}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-  octx.textAlign = 'center';
-  octx.textBaseline = 'middle';
-  octx.fillText(text, w / 2, h / 2);
-
-  const img = octx.getImageData(0, 0, w, h).data;
-  const points: { x: number; y: number }[] = [];
-  const step = 3;
-
-  for (let y = 0; y < h; y += step) {
-    for (let x = 0; x < w; x += step) {
-      const idx = (y * w + x) * 4;
-      if (img[idx + 3] > 100) {
-        points.push({ x, y });
-      }
-    }
-  }
-  return points;
-}
 
 export default function DownloadPage() {
   const [apps, setApps] = useState<AppItem[]>([]);
@@ -156,10 +174,10 @@ export default function DownloadPage() {
     textFireworks: [] as TextFirework[],
     nextBgTime: Infinity,
     blocks: [] as BlockState[],
-    bgLimit: 5,
+    bgLimit: 3,
     dense: false,
     bgCount: 0,
-    spawnTextFirework: null as ((cx: number, cy: number) => void) | null,
+    spawnText: null as ((cx: number, cy: number, text: string) => void) | null,
   });
 
   useEffect(() => {
@@ -188,31 +206,36 @@ export default function DownloadPage() {
     }
   }, []);
 
+  const triggerBless = (text: string) => {
+    const spawn = stateRef.current.spawnText;
+    if (!spawn) return;
+    const cw = window.innerWidth;
+    const ch = window.innerHeight;
+    spawn(cw / 2, Math.max(120, ch * 0.26), text);
+  };
+
   const triggerNewYearEgg = () => {
     if (newYearTriggeredRef.current) return;
     newYearTriggeredRef.current = true;
 
     setCelebrating(true);
-    setLuckySign(
-      luckySign || LUCKY_SIGNS[Math.floor(Math.random() * LUCKY_SIGNS.length)]
-    );
-
-    stateRef.current.dense = true;
-    stateRef.current.bgLimit = 9;
-    stateRef.current.nextBgTime = performance.now() + 60;
-
-    const spawn = stateRef.current.spawnTextFirework;
-    if (spawn) {
-      setTimeout(() => spawn(window.innerWidth / 2, window.innerHeight * 0.42), 300);
-      setTimeout(() => spawn(window.innerWidth / 2, window.innerHeight * 0.42), 900);
-      setTimeout(() => spawn(window.innerWidth / 2, window.innerHeight * 0.42), 1500);
+    if (!luckySign) {
+      setLuckySign(LUCKY_SIGNS[Math.floor(Math.random() * LUCKY_SIGNS.length)]);
     }
 
-    setTimeout(() => setEggModal(true), 2600);
+    stateRef.current.dense = true;
+    stateRef.current.bgLimit = 5;
+    stateRef.current.nextBgTime = performance.now() + 60;
+
+    setTimeout(() => triggerBless('新年快乐'), 200);
+    setTimeout(() => triggerBless('万事如意'), 1000);
+    setTimeout(() => triggerBless('心想事成'), 1800);
+
+    setTimeout(() => setEggModal(true), 3200);
 
     setTimeout(() => {
       stateRef.current.dense = false;
-      stateRef.current.bgLimit = 5;
+      stateRef.current.bgLimit = 3;
     }, 20000);
   };
 
@@ -249,7 +272,7 @@ export default function DownloadPage() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     let width = 0, height = 0;
 
     const resize = () => {
@@ -260,6 +283,7 @@ export default function DownloadPage() {
       canvas.style.width = width + 'px';
       canvas.style.height = height + 'px';
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      textPointCache.clear();
     };
     resize();
     window.addEventListener('resize', resize);
@@ -283,40 +307,102 @@ export default function DownloadPage() {
           color: Math.random() < 0.35
             ? PALETTE[Math.floor(Math.random() * PALETTE.length)]
             : color,
-          size: 1.6 + Math.random() * 1.6,
+          size: 1.6 + Math.random() * 1.4,
           gravity,
+          drag: 0.99,
           trail: [],
+          trailLen: 4,
         });
       }
       return arr;
     };
 
-    const createBgBurst = (x: number, y: number) => {
+    const createBgBurst = (x: number, y: number, kind: Kind) => {
       const mainColor = PALETTE[Math.floor(Math.random() * PALETTE.length)];
       const secondary = PALETTE[Math.floor(Math.random() * PALETTE.length)];
       const arr: BurstParticle[] = [];
 
-      const outerCount = 46;
-      for (let i = 0; i < outerCount; i++) {
-        const a = (Math.PI * 2 * i) / outerCount + Math.random() * 0.2;
-        const sp = 3.2 + Math.random() * 2.4;
-        arr.push({
-          x, y,
-          vx: Math.cos(a) * sp,
-          vy: Math.sin(a) * sp,
-          alpha: 1,
-          decay: 0.012 + Math.random() * 0.008,
-          color: Math.random() < 0.7 ? mainColor : secondary,
-          size: 1.5 + Math.random() * 1.3,
-          gravity: 0.03,
-          trail: [],
-        });
+      if (kind === 'peony') {
+        const n = 30;
+        for (let i = 0; i < n; i++) {
+          const a = (Math.PI * 2 * i) / n + Math.random() * 0.15;
+          const sp = 3.4 + Math.random() * 1.6;
+          arr.push({
+            x, y,
+            vx: Math.cos(a) * sp,
+            vy: Math.sin(a) * sp,
+            alpha: 1,
+            decay: 0.011 + Math.random() * 0.008,
+            color: Math.random() < 0.72 ? mainColor : secondary,
+            size: 1.6 + Math.random() * 1.2,
+            gravity: 0.03,
+            drag: 0.985,
+            trail: [],
+            trailLen: 3,
+          });
+        }
+      } else if (kind === 'willow') {
+        const n = 24;
+        for (let i = 0; i < n; i++) {
+          const a = (Math.PI * 2 * i) / n + Math.random() * 0.2;
+          const sp = 2.4 + Math.random() * 1.6;
+          arr.push({
+            x, y,
+            vx: Math.cos(a) * sp,
+            vy: Math.sin(a) * sp - 0.6,
+            alpha: 1,
+            decay: 0.008 + Math.random() * 0.006,
+            color: Math.random() < 0.8 ? '#FFD700' : '#FFF2A6',
+            size: 1.5 + Math.random() * 1.2,
+            gravity: 0.06,
+            drag: 0.992,
+            trail: [],
+            trailLen: 6,
+          });
+        }
+      } else if (kind === 'chrysanthemum') {
+        const n = 32;
+        for (let i = 0; i < n; i++) {
+          const a = (Math.PI * 2 * i) / n + Math.random() * 0.12;
+          const sp = 3.0 + Math.random() * 2.2;
+          arr.push({
+            x, y,
+            vx: Math.cos(a) * sp,
+            vy: Math.sin(a) * sp,
+            alpha: 1,
+            decay: 0.009 + Math.random() * 0.006,
+            color: Math.random() < 0.7 ? mainColor : '#FFFFFF',
+            size: 1.5 + Math.random() * 1.0,
+            gravity: 0.025,
+            drag: 0.982,
+            trail: [],
+            trailLen: 5,
+          });
+        }
+      } else {
+        const n = 22;
+        const sp = 3.8;
+        for (let i = 0; i < n; i++) {
+          const a = (Math.PI * 2 * i) / n;
+          arr.push({
+            x, y,
+            vx: Math.cos(a) * sp,
+            vy: Math.sin(a) * sp,
+            alpha: 1,
+            decay: 0.014 + Math.random() * 0.006,
+            color: mainColor,
+            size: 1.8 + Math.random() * 0.6,
+            gravity: 0.02,
+            drag: 0.99,
+            trail: [],
+            trailLen: 2,
+          });
+        }
       }
 
-      const innerCount = 20;
-      for (let i = 0; i < innerCount; i++) {
-        const a = (Math.PI * 2 * i) / innerCount + Math.random() * 0.3;
-        const sp = 1 + Math.random() * 1.4;
+      for (let i = 0; i < 8; i++) {
+        const a = (Math.PI * 2 * i) / 8 + Math.random() * 0.3;
+        const sp = 0.8 + Math.random() * 0.8;
         arr.push({
           x, y,
           vx: Math.cos(a) * sp,
@@ -324,9 +410,11 @@ export default function DownloadPage() {
           alpha: 1,
           decay: 0.03 + Math.random() * 0.015,
           color: '#FFFFFF',
-          size: 2 + Math.random() * 1.2,
+          size: 2 + Math.random() * 0.8,
           gravity: 0.02,
+          drag: 0.95,
           trail: [],
+          trailLen: 0,
         });
       }
 
@@ -364,45 +452,35 @@ export default function DownloadPage() {
       }, 2100);
     };
 
-    // 文字烟花：从爆炸中心飞向“新年快乐”文字点
-    const spawnTextFirework = (cx: number, cy: number) => {
-      const fontSize = Math.min(width * 0.14, 110);
-      const points = sampleTextPoints('新年快乐', fontSize, width, height);
+    const spawnText = (cx: number, cy: number, text: string) => {
+      const centerY = Math.max(120, height * 0.26);
+      const points = getTextPoints(text, width, height, centerY);
       if (points.length === 0) return;
 
-      let sampled = points;
-      if (points.length > 320) {
-        sampled = [];
-        const step = points.length / 320;
-        for (let i = 0; i < 320; i++) {
-          sampled.push(points[Math.floor(i * step)]);
-        }
-      }
-
-      const particles: TextParticle[] = sampled.map(pt => ({
+      const particles: TextParticle[] = points.map(pt => ({
         sx: cx + (Math.random() - 0.5) * 26,
         sy: cy + (Math.random() - 0.5) * 26,
         tx: pt.x,
         ty: pt.y,
         elapsed: 0,
-        duration: 1.2 + Math.random() * 0.4,
-        delay: Math.random() * 0.25,
+        duration: 1.0 + Math.random() * 0.3,
+        delay: Math.random() * 0.2,
         color: Math.random() < 0.55
           ? '#FFD700'
           : PALETTE[Math.floor(Math.random() * PALETTE.length)],
-        size: 2 + Math.random() * 1.4,
-        phase: 'fly',
+        size: 1.8 + Math.random() * 1.2,
+        phase: 0,
         fadeElapsed: 0,
         fadeVx: 0,
         fadeVy: 0,
       }));
 
+      stateRef.current.textFireworks.length = 0;
       stateRef.current.textFireworks.push({
         particles,
         bornAt: performance.now(),
       });
 
-      // 中心白闪
       stateRef.current.flashes.push({
         x: cx,
         y: cy,
@@ -411,16 +489,21 @@ export default function DownloadPage() {
         life: 0.5,
         size: 100,
       });
+
+      stateRef.current.nextBgTime = performance.now() + 2200;
     };
 
-    stateRef.current.spawnTextFirework = spawnTextFirework;
+    stateRef.current.spawnText = spawnText;
 
     const spawnBgFirework = () => {
       if (stateRef.current.bgFireworks.length >= stateRef.current.bgLimit) return;
 
-      const startX = width * (0.1 + Math.random() * 0.8);
-      const targetX = startX + (Math.random() - 0.5) * 220;
-      const targetY = height * (0.12 + Math.random() * 0.32);
+      const kinds: Kind[] = ['peony', 'willow', 'chrysanthemum', 'ring'];
+      const kind = kinds[Math.floor(Math.random() * kinds.length)];
+
+      const startX = width * (0.12 + Math.random() * 0.76);
+      const targetX = startX + (Math.random() - 0.5) * 200;
+      const targetY = height * (0.14 + Math.random() * 0.28);
 
       stateRef.current.bgFireworks.push({
         startX,
@@ -428,8 +511,9 @@ export default function DownloadPage() {
         targetX,
         targetY,
         riseElapsed: 0,
-        riseDuration: 0.75 + Math.random() * 0.35,
+        riseDuration: 0.75 + Math.random() * 0.3,
         color: PALETTE[Math.floor(Math.random() * PALETTE.length)],
+        kind,
         exploded: false,
         explodedAt: 0,
         particles: [],
@@ -454,7 +538,7 @@ export default function DownloadPage() {
         size: 90,
       });
 
-      stateRef.current.bursts.push(...createBurst(cx, cy, 38, 4.2, 0.03));
+      stateRef.current.bursts.push(...createBurst(cx, cy, 34, 4.0, 0.03));
 
       const els = Array.from(
         contentRef.current?.querySelectorAll('[data-fw]') || []
@@ -524,7 +608,12 @@ export default function DownloadPage() {
         }
       });
 
-      stateRef.current.nextBgTime = performance.now() + 300;
+      stateRef.current.nextBgTime = performance.now() + 400;
+
+      setTimeout(() => {
+        const text = BLESS_TEXTS[Math.floor(Math.random() * BLESS_TEXTS.length)];
+        triggerBless(text);
+      }, 1100);
     };
 
     window.addEventListener('pointerdown', handlePointerDown);
@@ -536,31 +625,36 @@ export default function DownloadPage() {
     const loop = (now: number) => {
       if (stopped) return;
 
+      if (document.hidden) {
+        lastTime = now;
+        raf = requestAnimationFrame(loop);
+        return;
+      }
+
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
 
       ctx.clearRect(0, 0, width, height);
       ctx.globalCompositeOperation = 'lighter';
 
-      // 背景烟花节奏
       if (now >= stateRef.current.nextBgTime) {
         stateRef.current.bgCount++;
-        const shouldText =
-          !stateRef.current.dense && stateRef.current.bgCount % 6 === 0;
 
-        if (shouldText) {
-          spawnTextFirework(width / 2, height * 0.42);
+        const textActive = stateRef.current.textFireworks.length > 0;
+
+        if (!stateRef.current.dense && stateRef.current.bgCount % 5 === 0 && !textActive) {
+          const text = BLESS_TEXTS[Math.floor(Math.random() * BLESS_TEXTS.length)];
+          spawnText(width / 2, Math.max(120, height * 0.26), text);
         } else {
           spawnBgFirework();
         }
 
         stateRef.current.nextBgTime =
           now +
-          (stateRef.current.dense ? 250 : 700) +
-          Math.random() * (stateRef.current.dense ? 300 : 600);
+          (stateRef.current.dense ? 280 : 800) +
+          Math.random() * (stateRef.current.dense ? 280 : 600);
       }
 
-      // 背景烟花
       for (let i = stateRef.current.bgFireworks.length - 1; i >= 0; i--) {
         const fw = stateRef.current.bgFireworks[i];
 
@@ -572,11 +666,11 @@ export default function DownloadPage() {
           const y = fw.startY + (fw.targetY - fw.startY) * e;
 
           fw.trail.push({ x, y });
-          if (fw.trail.length > 8) fw.trail.shift();
+          if (fw.trail.length > 6) fw.trail.shift();
 
-          ctx.globalAlpha = 0.9;
+          ctx.globalAlpha = 0.85;
           ctx.strokeStyle = fw.color;
-          ctx.lineWidth = 2;
+          ctx.lineWidth = 1.8;
           ctx.lineCap = 'round';
           if (fw.trail.length > 1) {
             ctx.beginPath();
@@ -590,25 +684,25 @@ export default function DownloadPage() {
           ctx.globalAlpha = 1;
           ctx.fillStyle = '#FFF8DC';
           ctx.beginPath();
-          ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+          ctx.arc(x, y, 2.2, 0, Math.PI * 2);
           ctx.fill();
 
           if (t >= 1) {
             fw.exploded = true;
             fw.explodedAt = now;
-            fw.particles = createBgBurst(fw.targetX, fw.targetY);
+            fw.particles = createBgBurst(fw.targetX, fw.targetY, fw.kind);
             stateRef.current.flashes.push({
               x: fw.targetX,
               y: fw.targetY,
               color: fw.color,
               bornAt: now,
-              life: 0.35,
-              size: 40,
+              life: 0.3,
+              size: 34,
             });
           }
         } else {
           const age = (now - fw.explodedAt) / 1000;
-          if (age > 1.8) {
+          if (age > 1.6) {
             stateRef.current.bgFireworks.splice(i, 1);
             continue;
           }
@@ -617,23 +711,25 @@ export default function DownloadPage() {
             if (p.alpha <= 0) continue;
 
             p.vy += p.gravity;
-            p.vx *= 0.985;
-            p.vy *= 0.985;
+            p.vx *= p.drag;
+            p.vy *= p.drag;
             p.x += p.vx;
             p.y += p.vy;
             p.alpha -= p.decay;
             if (p.alpha <= 0) continue;
 
-            p.trail.push({ x: p.x, y: p.y });
-            if (p.trail.length > 6) p.trail.shift();
+            if (p.trailLen > 0) {
+              p.trail.push({ x: p.x, y: p.y });
+              if (p.trail.length > p.trailLen) p.trail.shift();
+            }
 
             ctx.globalAlpha = Math.max(0, p.alpha);
             ctx.strokeStyle = p.color;
             ctx.fillStyle = p.color;
-            ctx.lineWidth = p.size * 0.9;
+            ctx.lineWidth = p.size * 0.8;
             ctx.lineCap = 'round';
 
-            if (p.trail.length > 1) {
+            if (p.trailLen > 0 && p.trail.length > 1) {
               ctx.beginPath();
               ctx.moveTo(p.trail[0].x, p.trail[0].y);
               for (let j = 1; j < p.trail.length; j++) {
@@ -643,18 +739,17 @@ export default function DownloadPage() {
             }
 
             ctx.beginPath();
-            ctx.arc(p.x, p.y, p.size * 0.75, 0, Math.PI * 2);
+            ctx.arc(p.x, p.y, p.size * 0.72, 0, Math.PI * 2);
             ctx.fill();
           }
         }
       }
 
-      // 文字烟花
       for (let i = stateRef.current.textFireworks.length - 1; i >= 0; i--) {
         const tf = stateRef.current.textFireworks[i];
         const age = (now - tf.bornAt) / 1000;
 
-        if (age > 6.5) {
+        if (age > 4.6) {
           stateRef.current.textFireworks.splice(i, 1);
           continue;
         }
@@ -667,7 +762,7 @@ export default function DownloadPage() {
 
           p.elapsed += dt;
 
-          if (p.phase === 'fly') {
+          if (p.phase === 0) {
             const t = Math.min(1, p.elapsed / p.duration);
             const e = easeOutCubic(t);
             const x = p.sx + (p.tx - p.sx) * e;
@@ -680,34 +775,29 @@ export default function DownloadPage() {
             ctx.fill();
 
             if (t >= 1) {
-              p.phase = 'settle';
+              p.phase = 1;
               p.elapsed = 0;
             }
-          } else if (p.phase === 'settle') {
+          } else if (p.phase === 1) {
             const flicker =
-              0.75 + 0.25 * Math.sin(now / 120 + p.tx * 0.05 + p.ty * 0.05);
+              0.7 + 0.3 * Math.sin(now / 110 + p.tx * 0.05 + p.ty * 0.05);
 
             ctx.globalAlpha = flicker;
             ctx.fillStyle = p.color;
             ctx.beginPath();
-            ctx.arc(p.tx, p.ty, p.size * 1.15, 0, Math.PI * 2);
+            ctx.arc(p.tx, p.ty, p.size * 1.1, 0, Math.PI * 2);
             ctx.fill();
 
-            ctx.globalAlpha = flicker * 0.3;
-            ctx.beginPath();
-            ctx.arc(p.tx, p.ty, p.size * 2.2, 0, Math.PI * 2);
-            ctx.fill();
-
-            if (p.elapsed > 2) {
-              p.phase = 'fade';
+            if (p.elapsed > 1.6) {
+              p.phase = 2;
               p.elapsed = 0;
-              p.fadeVx = (Math.random() - 0.5) * 20;
-              p.fadeVy = -8 - Math.random() * 18;
+              p.fadeVx = (Math.random() - 0.5) * 18;
+              p.fadeVy = -6 - Math.random() * 16;
             }
           } else {
-            const t = Math.min(1, p.elapsed / 1.6);
+            const t = Math.min(1, p.elapsed / 1.4);
             const x = p.tx + p.fadeVx * t * 2;
-            const y = p.ty + p.fadeVy * t * 2 + t * t * 30;
+            const y = p.ty + p.fadeVy * t * 2 + t * t * 28;
 
             ctx.globalAlpha = 1 - t;
             ctx.fillStyle = p.color;
@@ -718,12 +808,11 @@ export default function DownloadPage() {
         }
       }
 
-      // 主烟花
       for (let i = stateRef.current.bursts.length - 1; i >= 0; i--) {
         const p = stateRef.current.bursts[i];
         p.vy += p.gravity;
-        p.vx *= 0.99;
-        p.vy *= 0.99;
+        p.vx *= p.drag;
+        p.vy *= p.drag;
         p.x += p.vx;
         p.y += p.vy;
         p.alpha -= p.decay;
@@ -733,16 +822,18 @@ export default function DownloadPage() {
           continue;
         }
 
-        p.trail.push({ x: p.x, y: p.y });
-        if (p.trail.length > 6) p.trail.shift();
+        if (p.trailLen > 0) {
+          p.trail.push({ x: p.x, y: p.y });
+          if (p.trail.length > p.trailLen) p.trail.shift();
+        }
 
         ctx.globalAlpha = Math.max(0, p.alpha);
         ctx.strokeStyle = p.color;
         ctx.fillStyle = p.color;
-        ctx.lineWidth = p.size * 0.9;
+        ctx.lineWidth = p.size * 0.8;
         ctx.lineCap = 'round';
 
-        if (p.trail.length > 1) {
+        if (p.trailLen > 0 && p.trail.length > 1) {
           ctx.beginPath();
           ctx.moveTo(p.trail[0].x, p.trail[0].y);
           for (let j = 1; j < p.trail.length; j++) {
@@ -752,11 +843,10 @@ export default function DownloadPage() {
         }
 
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size * 0.75, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, p.size * 0.72, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // 火星
       for (let i = stateRef.current.mars.length - 1; i >= 0; i--) {
         const m = stateRef.current.mars[i];
 
@@ -779,7 +869,7 @@ export default function DownloadPage() {
           e * e * m.ty;
 
         m.trail.push({ x, y });
-        if (m.trail.length > 14) m.trail.shift();
+        if (m.trail.length > 12) m.trail.shift();
 
         ctx.globalAlpha = 1;
         ctx.strokeStyle = m.color;
@@ -822,7 +912,6 @@ export default function DownloadPage() {
         }
       }
 
-      // 闪光
       for (let i = stateRef.current.flashes.length - 1; i >= 0; i--) {
         const f = stateRef.current.flashes[i];
         const age = (now - f.bornAt) / 1000;
@@ -835,15 +924,15 @@ export default function DownloadPage() {
         const r = f.size * (0.2 + p * 0.9);
         const alpha = 1 - p;
 
-        ctx.globalAlpha = alpha * 0.85;
+        ctx.globalAlpha = alpha * 0.28;
         ctx.fillStyle = f.color;
         ctx.beginPath();
-        ctx.arc(f.x, f.y, r * 0.35, 0, Math.PI * 2);
+        ctx.arc(f.x, f.y, r, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.globalAlpha = alpha * 0.25;
+        ctx.globalAlpha = alpha * 0.75;
         ctx.beginPath();
-        ctx.arc(f.x, f.y, r, 0, Math.PI * 2);
+        ctx.arc(f.x, f.y, r * 0.35, 0, Math.PI * 2);
         ctx.fill();
       }
 
@@ -1023,14 +1112,14 @@ export default function DownloadPage() {
             🎆 点击屏幕任意位置
           </div>
           <div style={{ opacity: 0.82, color: '#DCE5FF', textAlign: 'center', padding: '0 20px' }}>
-            点击有惊喜，
+            烟花在点击处炸开，火星四散，内容从落点长出并归位
           </div>
         </div>
 
         <div ref={contentRef} className="ny-content">
           <div data-fw style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <div style={{ fontWeight: 800, letterSpacing: 1, color: '#EAF2FF' }}>
-              {isNewYearDay ? '🎊 软件下载页 · 元旦快乐' : '✨ 软件下载页'}
+              {isNewYearDay ? '🎊 Glass Hub · 元旦快乐' : '✨ Glass Hub · 跨年夜'}
             </div>
             <div style={{ display: 'flex', gap: 10 }}>
               <Link href="/" className="glass" style={{ padding: '8px 16px', borderRadius: 999, color: '#E8ECFF' }}>🏠 首页</Link>
@@ -1040,15 +1129,15 @@ export default function DownloadPage() {
 
           <div data-fw style={{ textAlign: 'center', padding: '40px 0 20px' }}>
             <div className="glass" style={{ display: 'inline-block', padding: '8px 18px', borderRadius: 999, color: '#FFE8A3' }}>
-              {isNewYearDay ? '🎊 元旦快乐 · 新年新起点' : '🎆 公历2027跨年倒计时'}
+              {isNewYearDay ? '🎊 元旦快乐 · 新年新起点' : '🎆 公历跨年倒计时'}
             </div>
             <h1 className="ny-title">
               {celebrating ? '🎊 新年快乐 · Happy New Year' : '软件下载 · 跨年夜'}
             </h1>
             <p style={{ opacity: 0.84, color: '#D9E3FF', marginTop: 10 }}>
               {isNewYearDay
-                ? '新的一年，新的愿望，新的开始'
-                : '烟花盛放的美，跨年的约定'}
+                ? '新的一年，新的资源，新的开始'
+                : '烟花盛放的瞬间，下载按钮飞回原位'}
             </p>
           </div>
 
@@ -1094,9 +1183,9 @@ export default function DownloadPage() {
               </>
             ) : (
               <>
-                <h2 style={{ color: '#F3F6FF' }}>📱 客户端正在开发</h2>
+                <h2 style={{ color: '#F3F6FF' }}>📱 客户端即将发布</h2>
                 <p style={{ marginTop: 10, color: '#DCE5FF', opacity: 0.85 }}>
-                  后台软件待发布
+                  后台发布版本后这里会出现下载按钮
                 </p>
               </>
             )}
