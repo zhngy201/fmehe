@@ -172,6 +172,26 @@ export default function Home() {
         </div>
       </section>
 
+      <div style={{ textAlign: 'center', marginBottom: 30 }}>
+  <Link
+    href="/download"
+    className="glass"
+    style={{
+      display: 'inline-flex',
+      alignItems: 'center',
+      gap: 8,
+      padding: '12px 28px',
+      borderRadius: 999,
+      color: '#FFE8A3',
+      fontWeight: 700,
+      background: 'rgba(255, 216, 107, 0.12)',
+      border: '1px solid rgba(255, 220, 140, 0.35)',
+    }}
+  >
+    🎆 进入跨年软件下载页
+  </Link>
+</div>
+      
       <section id="upload" style={{ marginTop: 60 }}>
         <h2>📦 上传文件</h2>
         <UploadZone />
