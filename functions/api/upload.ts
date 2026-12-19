@@ -60,11 +60,16 @@ async function getB2Signature(
 export const onRequestPost = async ({ env, request, data }: any) => {
   try {
     const user = data?.user;
-    if (!user) return Response.json({ error: '未登录' }, { status: 401 });
+    if (!user) {
+      return Response.json({ error: '未登录' }, { status: 401 });
+    }
 
     const form = await request.formData();
-    const file = form.get('file') as File;
-    if (!file) return Response.json({ error: '没有文件' }, { status: 400 });
+    const file = form.get('file') as File | null;
+
+    if (!file) {
+      return Response.json({ error: '没有文件' }, { status: 400 });
+    }
 
     const folder = String(form.get('folder') || '根目录');
     const displayName = String(form.get('display_name') || file.name);
@@ -95,31 +100,39 @@ export const onRequestPost = async ({ env, request, data }: any) => {
     if (!res.ok) {
       const text = await res.text();
       return Response.json(
-        { error: `B2 报错: ${res.status}`, details: text.slice(0, 400) },
+        {
+          error: `B2 报错: ${res.status}`,
+          details: text.slice(0, 400),
+        },
         { status: 500 }
       );
     }
 
-    const result = await env.DB.prepare(
-  'INSERT INTO files (name, display_name, folder, r2_key, size, mime, user_id) VALUES (?, ?, ?, ?, ?, ?, ?)'
-)
-  .bind(
-    file.name,
-    displayName,
-    folder,
-    key,
-    file.size,
-    file.type || 'application/octet-stream',
-    user.id
-  )
-  .run();
+    const insert = await env.DB.prepare(
+      'INSERT INTO files (name, display_name, folder, r2_key, size, mime, user_id) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    )
+      .bind(
+        file.name,
+        displayName,
+        folder,
+        key,
+        file.size,
+        file.type || 'application/octet-stream',
+        user.id
+      )
+      .run();
 
-return Response.json({
-  ok: true,
-  id: result.meta.last_row_id,
-  key,
-  name: file.name,
-  size: file.size,
-});
+    return Response.json({
+      ok: true,
+      id: insert.meta.last_row_id,
+      key,
+      name: file.name,
+      size: file.size,
+    });
+  } catch (e: any) {
+    return Response.json(
+      { error: '上传失败', details: e?.message || String(e) },
+      { status: 500 }
+    );
   }
 };
