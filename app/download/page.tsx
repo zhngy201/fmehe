@@ -29,11 +29,13 @@ const LUCKY_SIGNS = [
 
 const BLESS_TEXTS = ['新年快乐', '万事如意', '心想事成', '大吉大利', '阖家幸福'];
 
-const MAX_TEXT_POINTS = 650;
-const FLY_END = 1.3;
-const CROSS_END = 1.8;
-const STABLE_END = 5.2;
-const FADE_END = 7.0;
+const MAX_TEXT_POINTS = 620;
+
+// 时间节奏：飞行 1.6s（自下而上需要时间）+ 交叉 0.5s + 停留 2.9s + 淡出 1.8s = 6.8s
+const FLY_END = 1.6;
+const CROSS_END = 2.1;
+const STABLE_END = 5.0;
+const FADE_END = 6.8;
 
 type Kind = 'peony' | 'chrysanthemum' | 'willow' | 'ring';
 
@@ -255,6 +257,7 @@ export default function DownloadPage() {
   const contentRef = useRef<HTMLDivElement | null>(null);
   const newYearTriggeredRef = useRef(false);
   const jan1TimerRef = useRef<number | null>(null);
+  const lastHourRef = useRef<number>(-1);
 
   const stateRef = useRef({
     started: false,
@@ -294,13 +297,22 @@ export default function DownloadPage() {
         setTimeout(() => setEggBanner(''), 9000);
       }
 
+      // 元旦当天：整点触发一次祝福烟花（克制，避免频繁打扰）
+      lastHourRef.current = now.getHours();
+
       jan1TimerRef.current = window.setInterval(() => {
+        const d = new Date();
+        const h = d.getHours();
+        if (h === lastHourRef.current) return;
+        lastHourRef.current = h;
+
         const spawn = stateRef.current.spawnText;
         if (!spawn) return;
         if (stateRef.current.textFireworks.length > 0) return;
+
         const text = BLESS_TEXTS[Math.floor(Math.random() * BLESS_TEXTS.length)];
         spawn(text);
-      }, 14000);
+      }, 30000);
     }
 
     return () => {
@@ -332,13 +344,13 @@ export default function DownloadPage() {
     const picks = pool.slice(0, 3);
 
     picks.forEach((text, idx) => {
-      setTimeout(() => triggerBless(text), 300 + idx * 6500);
+      setTimeout(() => triggerBless(text), 400 + idx * 8000);
     });
 
     setTimeout(() => {
       stateRef.current.dense = false;
       stateRef.current.bgLimit = 2;
-    }, 22000);
+    }, 26000);
   };
 
   useEffect(() => {
@@ -601,12 +613,13 @@ export default function DownloadPage() {
     };
 
     const spawnText = (text: string) => {
-      const centerX = width * (0.32 + Math.random() * 0.36);
-      const centerY = height * (0.16 + Math.random() * 0.16);
+      const centerX = width * (0.3 + Math.random() * 0.4);
+      const centerY = height * (0.18 + Math.random() * 0.14);
 
       const points = getTextPoints(text, width, height, centerX, centerY);
       if (points.length === 0) return;
 
+      // 旁边 3 发牡丹烟花配合文字（也从底部升起）
       const sideOffsets: [number, number][] = [
         [-width * 0.26, -height * 0.02],
         [width * 0.26, -height * 0.02],
@@ -616,15 +629,16 @@ export default function DownloadPage() {
         const sx = Math.max(20, Math.min(width - 20, centerX + ox));
         const tx = sx + (Math.random() - 0.5) * 80;
         const ty = Math.max(70, centerY + oy);
-        pushBgFirework(sx, height + 10, tx, ty, 0.85 + Math.random() * 0.15, 'peony');
+        pushBgFirework(sx, height + 10, tx, ty, 0.95 + Math.random() * 0.2, 'peony');
       });
 
-      // 粒子飞向文字：每颗带弯曲控制点 + 拖尾
+      // 每颗文字粒子从屏幕底部升起，沿抛物线弧线飞向字形点
       const particles: TextParticle[] = points.map(pt => {
-        const startX = pt.x + (Math.random() - 0.5) * 180;
-        const startY = pt.y + (Math.random() - 0.5) * 180;
-        const cx = (startX + pt.x) / 2 + (Math.random() - 0.5) * 60;
-        const cy = (startY + pt.y) / 2 - 30 - Math.random() * 60;
+        const startX = pt.x + (Math.random() - 0.5) * 60;
+        const startY = height + 20 + Math.random() * 60;
+        // 控制点在路径中上部，让轨迹像烟花抛物线：先向上、再弧形靠向目标
+        const cx = startX + (pt.x - startX) * 0.55 + (Math.random() - 0.5) * 90;
+        const cy = height * 0.42 + (Math.random() - 0.5) * 60;
 
         return {
           sx: startX,
@@ -634,20 +648,20 @@ export default function DownloadPage() {
           tx: pt.x,
           ty: pt.y,
           elapsed: 0,
-          duration: 1.1 + Math.random() * 0.35,
+          duration: 1.3 + Math.random() * 0.35,
           delay: Math.random() * 0.35,
-          color: Math.random() < 0.5
+          color: Math.random() < 0.55
             ? '#FFE8A3'
             : PALETTE[Math.floor(Math.random() * PALETTE.length)],
-          size: 1.4 + Math.random() * 1.0,
+          size: 1.4 + Math.random() * 0.9,
           trail: [],
-          trailLen: 4 + Math.floor(Math.random() * 3),
+          trailLen: 5 + Math.floor(Math.random() * 4),
         };
       });
 
-      // 字面随机火星（稳定时带短拖尾，显得像烟花残焰）
+      // 字面火星：速度慢一点，更柔和
       const sparks: SparkOnText[] = [];
-      for (let i = 0; i < 160; i++) {
+      for (let i = 0; i < 140; i++) {
         const p = points[Math.floor(Math.random() * points.length)];
         sparks.push({
           baseX: p.x,
@@ -656,8 +670,8 @@ export default function DownloadPage() {
           color: Math.random() < 0.55
             ? '#FFE8A3'
             : PALETTE[Math.floor(Math.random() * PALETTE.length)],
-          size: 1.2 + Math.random() * 1.5,
-          speed: 0.7 + Math.random() * 0.6,
+          size: 1.1 + Math.random() * 1.1,
+          speed: 0.45 + Math.random() * 0.35,
         });
       }
 
@@ -675,16 +689,17 @@ export default function DownloadPage() {
         centerY,
       });
 
+      // 起爆点底部小闪光
       stateRef.current.flashes.push({
         x: centerX,
-        y: centerY,
+        y: height * 0.55,
         color: '#FFFFFF',
         bornAt: performance.now(),
-        life: 0.7,
-        size: 120,
+        life: 0.9,
+        size: 130,
       });
 
-      stateRef.current.nextBgTime = performance.now() + 2400;
+      stateRef.current.nextBgTime = performance.now() + 3200;
     };
 
     stateRef.current.spawnText = spawnText;
@@ -955,7 +970,7 @@ export default function DownloadPage() {
             ? Math.max(0, 1 - (age - STABLE_END) / (FADE_END - STABLE_END))
             : 1;
 
-        // 飞行粒子：二次贝塞尔 + 拖尾
+        // 飞行粒子：自下而上的抛物线 + 拖尾
         const particleAlpha = 1 - crossT;
         if (particleAlpha > 0.01) {
           for (const p of tf.particles) {
@@ -979,11 +994,11 @@ export default function DownloadPage() {
             p.trail.push({ x, y });
             if (p.trail.length > p.trailLen) p.trail.shift();
 
-            ctx.globalAlpha = particleAlpha;
+            ctx.globalAlpha = particleAlpha * 0.95;
             ctx.strokeStyle = p.color;
             ctx.fillStyle = p.color;
             ctx.lineCap = 'round';
-            ctx.lineWidth = p.size * 0.8;
+            ctx.lineWidth = p.size * 0.75;
 
             if (p.trail.length > 1) {
               ctx.beginPath();
@@ -998,38 +1013,41 @@ export default function DownloadPage() {
           }
         }
 
-        // 文字图像：低透彩色底 + 呼吸光晕
+        // 文字图像：柔和渐显，低亮 + 慢呼吸
         if (age > FLY_END) {
           const images = getTextImages(tf.text, width, height, tf.centerX, tf.centerY);
           if (images) {
-            const breath = 0.55 + 0.18 * Math.sin((now - tf.bornAt) / 420);
-            const vis = Math.min(crossT, fadeOutT);
+            // 软交叉：缓入缓出
+            const cross = age < CROSS_END
+              ? Math.pow((age - FLY_END) / (CROSS_END - FLY_END), 1.6)
+              : 1;
+            const breath = 0.42 + 0.12 * Math.sin((now - tf.bornAt) / 680);
+            const vis = Math.min(cross, fadeOutT);
 
             ctx.globalAlpha = breath * vis;
             ctx.drawImage(images.glow, 0, 0);
 
-            ctx.globalAlpha = 0.58 * vis;
+            ctx.globalAlpha = 0.45 * vis;
             ctx.drawImage(images.sharp, 0, 0);
           }
         }
 
-        // 字面随机火星（带短拖尾）
-        if (age > FLY_END) {
+        // 字面火星：慢速游走 + 拖尾，柔和低亮
+        if (age > CROSS_END) {
           const vis = Math.min(crossT, fadeOutT);
           for (const s of tf.sparks) {
-            const wobbleX = Math.sin(now / 520 * s.speed + s.phase) * 7;
-            const wobbleY = Math.cos(now / 620 * s.speed + s.phase) * 5;
+            const wobbleX = Math.sin((now / 620) * s.speed + s.phase) * 6;
+            const wobbleY = Math.cos((now / 740) * s.speed + s.phase) * 4;
 
             const x = s.baseX + wobbleX;
             const y = s.baseY + wobbleY;
 
-            // 拖尾方向：当前点减去 wobble 偏移产生的速度
-            const tailX = x - wobbleX * 0.6;
-            const tailY = y - wobbleY * 0.6;
+            const tailX = x - wobbleX * 0.55;
+            const tailY = y - wobbleY * 0.55;
 
-            ctx.globalAlpha = vis * (0.35 + 0.55 * Math.random());
+            ctx.globalAlpha = vis * 0.55;
             ctx.strokeStyle = s.color;
-            ctx.lineWidth = s.size * 0.8;
+            ctx.lineWidth = s.size * 0.7;
             ctx.lineCap = 'round';
             ctx.beginPath();
             ctx.moveTo(tailX, tailY);
@@ -1043,18 +1061,18 @@ export default function DownloadPage() {
 
         // 星尘
         if (age > CROSS_END && age < STABLE_END) {
-          if (now - tf.lastAmbientAt > 260) {
+          if (now - tf.lastAmbientAt > 320) {
             tf.lastAmbientAt = now;
-            for (let k = 0; k < 3; k++) {
+            for (let k = 0; k < 2; k++) {
               const p = tf.particles[Math.floor(Math.random() * tf.particles.length)];
               tf.starDusts.push({
                 x: p.tx + (Math.random() - 0.5) * 8,
                 y: p.ty + (Math.random() - 0.5) * 8,
-                vx: (Math.random() - 0.5) * 16,
-                vy: -14 - Math.random() * 22,
-                size: 1.3 + Math.random() * 1.5,
+                vx: (Math.random() - 0.5) * 12,
+                vy: -10 - Math.random() * 16,
+                size: 1.2 + Math.random() * 1.2,
                 bornAt: now,
-                life: 1.4 + Math.random() * 1.2,
+                life: 1.6 + Math.random() * 1.4,
                 color: Math.random() < 0.7
                   ? '#FFE8A3'
                   : PALETTE[Math.floor(Math.random() * PALETTE.length)],
@@ -1072,14 +1090,14 @@ export default function DownloadPage() {
             continue;
           }
           const t = sdAge / sd.life;
-          const sway = Math.sin(sd.swayPhase + sdAge * 2.6) * 6;
+          const sway = Math.sin(sd.swayPhase + sdAge * 2.0) * 5;
           const x = sd.x + sd.vx * sdAge + sway;
-          const y = sd.y + sd.vy * sdAge + sdAge * sdAge * 3;
+          const y = sd.y + sd.vy * sdAge + sdAge * sdAge * 2.4;
           const alpha = Math.sin(t * Math.PI);
 
-          ctx.globalAlpha = alpha * 0.85;
+          ctx.globalAlpha = alpha * 0.65;
           ctx.strokeStyle = sd.color;
-          ctx.lineWidth = sd.size * 0.8;
+          ctx.lineWidth = sd.size * 0.7;
           ctx.beginPath();
           ctx.moveTo(x, y);
           ctx.lineTo(x - sd.vx * 0.06, y - sd.vy * 0.06);
@@ -1089,19 +1107,19 @@ export default function DownloadPage() {
           ctx.fillRect(x - sd.size, y - sd.size, sd.size * 2, sd.size * 2);
         }
 
-        // 淡出飘散：带拖尾
+        // 淡出飘散
         if (age > STABLE_END) {
           if (!tf.fadeInit) {
             tf.fadeInit = true;
-            const sampleCount = Math.min(220, tf.particles.length);
+            const sampleCount = Math.min(200, tf.particles.length);
             for (let k = 0; k < sampleCount; k++) {
               const p = tf.particles[Math.floor(Math.random() * tf.particles.length)];
               tf.fadeParticles.push({
                 x: p.tx,
                 y: p.ty,
                 vx: (Math.random() - 0.5) * 26,
-                vy: -8 - Math.random() * 26,
-                size: 1.3 + Math.random() * 1.3,
+                vy: -6 - Math.random() * 20,
+                size: 1.2 + Math.random() * 1.2,
                 color: Math.random() < 0.7
                   ? '#FFE8A3'
                   : PALETTE[Math.floor(Math.random() * PALETTE.length)],
@@ -1111,23 +1129,23 @@ export default function DownloadPage() {
           }
 
           const fadeT = (age - STABLE_END) / (FADE_END - STABLE_END);
-          const drag = Math.pow(0.965, dt * 60);
+          const drag = Math.pow(0.958, dt * 60);
 
           for (const fp of tf.fadeParticles) {
             fp.vx *= drag;
-            fp.vy = fp.vy * drag - 12 * dt;
-            fp.x += fp.vx * dt * 2.2;
-            fp.y += fp.vy * dt * 2.2;
+            fp.vy = fp.vy * drag + 14 * dt;
+            fp.x += fp.vx * dt * 2.1;
+            fp.y += fp.vy * dt * 2.1;
 
             fp.trail.push({ x: fp.x, y: fp.y });
-            if (fp.trail.length > 5) fp.trail.shift();
+            if (fp.trail.length > 4) fp.trail.shift();
 
-            const alpha = Math.max(0, (1 - fadeT) * 0.95);
+            const alpha = Math.max(0, (1 - fadeT) * 0.85);
 
             ctx.globalAlpha = alpha;
             ctx.strokeStyle = fp.color;
             ctx.fillStyle = fp.color;
-            ctx.lineWidth = fp.size * 0.8;
+            ctx.lineWidth = fp.size * 0.75;
             ctx.lineCap = 'round';
 
             if (fp.trail.length > 1) {
@@ -1257,13 +1275,13 @@ export default function DownloadPage() {
         const r = f.size * (0.2 + p * 0.9);
         const alpha = 1 - p;
 
-        ctx.globalAlpha = alpha * 0.28;
+        ctx.globalAlpha = alpha * 0.26;
         ctx.fillStyle = f.color;
         ctx.beginPath();
         ctx.arc(f.x, f.y, r, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.globalAlpha = alpha * 0.8;
+        ctx.globalAlpha = alpha * 0.75;
         ctx.beginPath();
         ctx.arc(f.x, f.y, r * 0.35, 0, Math.PI * 2);
         ctx.fill();
