@@ -40,6 +40,9 @@ export default function Admin() {
   const [appUrl, setAppUrl] = useState('');
   const [appMsg, setAppMsg] = useState('');
 
+  // 每个用户对应的封禁时长：1 / 3 / 7 / 0(永久)
+  const [banDaysMap, setBanDaysMap] = useState<Record<number, number>>({});
+
   const token = () => localStorage.getItem('token') || '';
 
   useEffect(() => {
@@ -247,7 +250,13 @@ export default function Admin() {
     refresh();
   };
 
-  const handleUserAction = async (targetUserId: number, action: string) => {
+  const handleUserAction = async (
+    targetUserId: number,
+    action: string,
+    banDays = 1
+  ) => {
+    if (!confirm('确定执行此操作？')) return;
+
     const res = await fetch('/api/admin/users', {
       method: 'POST',
       headers: {
@@ -258,12 +267,16 @@ export default function Admin() {
         targetUserId,
         action,
         currentUserId: myId,
-        banDays: 1,
+        banDays,
       }),
     });
 
-    if (res.ok) refresh();
-    else alert('操作失败');
+    if (res.ok) {
+      refresh();
+    } else {
+      const d = await res.json().catch(() => ({}));
+      alert('操作失败：' + (d.error || res.status));
+    }
   };
 
   const handleAppeal = async (appealId: number, userId: number, action: string) => {
@@ -345,6 +358,18 @@ export default function Admin() {
     (a.title || '').toLowerCase().includes(noticeSearch.toLowerCase()) ||
     (a.content || '').toLowerCase().includes(noticeSearch.toLowerCase())
   );
+
+  const fmtBan = (u: any) => {
+    if (u.status !== 'banned') return '正常';
+    if (!u.banned_until || u.banned_until === 0) return '永久封禁';
+
+    const d = new Date(Number(u.banned_until) + 8 * 60 * 60 * 1000);
+    const pad = (n: number) => String(n).padStart(2, '0');
+
+    return `封禁至 ${d.getUTCFullYear()}/${pad(d.getUTCMonth() + 1)}/${pad(
+      d.getUTCDate()
+    )} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+  };
 
   const tabs = [
     ['posts', '📝 发文章'],
@@ -709,18 +734,53 @@ export default function Admin() {
               <tr key={u.id} style={{ borderBottom: '1px solid rgba(255,255,255,.08)' }}>
                 <td>{u.username} {u.id === myId && '(我)'}</td>
                 <td>{u.role === 'admin' ? '管理员' : '普通用户'}</td>
-                <td>{u.status === 'banned' ? '已封禁' : '正常'}</td>
-                <td style={{ display: 'flex', gap: 8, padding: 8 }}>
+                <td
+                  style={{
+                    color: u.status === 'banned' ? '#ff7b7b' : '#7cc4ff',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {fmtBan(u)}
+                </td>
+                <td style={{ display: 'flex', gap: 8, padding: 8, flexWrap: 'wrap' }}>
                   {u.id !== myId && (
                     <>
-                      <button
-                        className="glass"
-                        onClick={() =>
-                          handleUserAction(u.id, u.status === 'banned' ? 'unban' : 'ban')
-                        }
-                      >
-                        {u.status === 'banned' ? '解封' : '封禁'}
-                      </button>
+                      {u.status === 'banned' ? (
+                        <button
+                          className="glass"
+                          onClick={() => handleUserAction(u.id, 'unban')}
+                        >
+                          解封
+                        </button>
+                      ) : (
+                        <>
+                          <select
+                            className="glass"
+                            value={banDaysMap[u.id] ?? 1}
+                            onChange={e =>
+                              setBanDaysMap({
+                                ...banDaysMap,
+                                [u.id]: Number(e.target.value),
+                              })
+                            }
+                            style={{ padding: 6, color: '#fff', background: '#24243e' }}
+                          >
+                            <option value={1}>封1天</option>
+                            <option value={3}>封3天</option>
+                            <option value={7}>封7天</option>
+                            <option value={0}>永久封禁</option>
+                          </select>
+
+                          <button
+                            className="glass"
+                            onClick={() =>
+                              handleUserAction(u.id, 'ban', banDaysMap[u.id] ?? 1)
+                            }
+                          >
+                            封禁
+                          </button>
+                        </>
+                      )}
 
                       <button
                         className="glass"
