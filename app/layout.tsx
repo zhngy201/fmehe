@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import './globals.css';
-import AppShell from '@/components/AppShell';
+import SakuraParticles from '@/components/SakuraParticles';
+import Sidebar from '@/components/Sidebar';
 import BanWatch from '@/components/BanWatch';
 
 export const metadata: Metadata = {
@@ -16,7 +17,9 @@ export default function RootLayout({
   return (
     <html lang="zh-CN">
       <body>
-        <AppShell>{children}</AppShell>
+        <SakuraParticles />
+        <Sidebar />
+        <main className="main page-enter">{children}</main>
         <BanWatch />
       </body>
     </html>
