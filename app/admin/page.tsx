@@ -8,7 +8,7 @@ export default function Admin() {
 
   const [myId, setMyId] = useState<number | null>(null);
   const [myRole, setMyRole] = useState('user');
-  
+
   const [posts, setPosts] = useState<any[]>([]);
   const [files, setFiles] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
@@ -39,68 +39,68 @@ export default function Admin() {
   const [appChangelog, setAppChangelog] = useState('');
   const [appUrl, setAppUrl] = useState('');
   const [appMsg, setAppMsg] = useState('');
-  const [myRole, setMyRole] = useState('user');
-  
+
   const token = () => localStorage.getItem('token') || '';
 
- useEffect(() => {
-  const t = localStorage.getItem('token');
-  if (!t) {
-    router.push('/login');
-    return;
-  }
+  useEffect(() => {
+    const t = localStorage.getItem('token');
+    if (!t) {
+      router.push('/login');
+      return;
+    }
 
-  try {
-    const payload = JSON.parse(atob(t.split('.')[1]));
-    setMyId(payload.id);
-    setMyRole(payload.role || 'user');
-  } catch {
-    router.push('/login');
-    return;
-  }
+    try {
+      const payload = JSON.parse(atob(t.split('.')[1]));
+      setMyId(payload.id);
+      setMyRole(payload.role || 'user');
+    } catch {
+      router.push('/login');
+      return;
+    }
 
-  refresh();
-}, [router]);
+    refresh();
+  }, [router]);
 
   const refresh = async () => {
-  fetch('/api/posts')
-    .then(r => r.json())
-    .then(d => { if (Array.isArray(d)) setPosts(d); })
-    .catch(() => {});
+    fetch('/api/posts')
+      .then(r => r.json())
+      .then(d => { if (Array.isArray(d)) setPosts(d); })
+      .catch(() => {});
 
-  fetch('/api/files')
-    .then(r => r.json())
-    .then(d => { if (Array.isArray(d)) setFiles(d); })
-    .catch(() => {});
+    fetch('/api/files')
+      .then(r => r.json())
+      .then(d => { if (Array.isArray(d)) setFiles(d); })
+      .catch(() => {});
 
-  const nr = await fetch('/api/ann/history');
-  if (nr.ok) {
-    const d = await nr.json();
-    if (Array.isArray(d)) setAnnouncements(d);
-  }
+    const nr = await fetch('/api/ann/history');
+    if (nr.ok) {
+      const d = await nr.json();
+      if (Array.isArray(d)) setAnnouncements(d);
+    }
 
-  const apr = await fetch('/api/apps');
-  if (apr.ok) {
-    const d = await apr.json();
-    if (Array.isArray(d)) setApps(d);
-  }
+    const apr = await fetch('/api/apps');
+    if (apr.ok) {
+      const d = await apr.json();
+      if (Array.isArray(d)) setApps(d);
+    }
 
-  if (myRole !== 'admin') return;
+    if (myRole !== 'admin') return;
 
-  const headers = { Authorization: `Bearer ${token()}` };
+    const headers = { Authorization: `Bearer ${token()}` };
 
-  const ur = await fetch('/api/admin/users', { headers });
-  if (ur.ok) {
-    const d = await ur.json();
-    if (Array.isArray(d)) setUsers(d);
-  }
+    const ur = await fetch('/api/admin/users', { headers });
+    if (ur.ok) {
+      const d = await ur.json();
+      if (Array.isArray(d)) setUsers(d);
+    }
 
-  const ar = await fetch('/api/admin/appeals', { headers });
-  if (ar.ok) {
-    const d = await ar.json();
-    if (Array.isArray(d)) setAppeals(d);
-  }
-};
+    const ar = await fetch('/api/admin/appeals', { headers });
+    if (ar.ok) {
+      const d = await ar.json();
+      if (Array.isArray(d)) setAppeals(d);
+    }
+  };
+
   const publishPost = async () => {
     setPostMsg('');
     if (!title || !content) {
@@ -345,7 +345,7 @@ export default function Admin() {
     <div className="glass" style={{ padding: 28, maxWidth: 1000, margin: '0 auto' }}>
       <h2 style={{ marginBottom: 18 }}>🛠️ 管理面板</h2>
 
-            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 24 }}>
+      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 24 }}>
         {[
           ['posts', '📝 发文章'],
           ...(myRole === 'admin'
@@ -423,13 +423,7 @@ export default function Admin() {
             placeholder="文章正文"
             value={content}
             onChange={e => setContent(e.target.value)}
-            style={{
-              width: '100%',
-              padding: 12,
-              minHeight: 160,
-              marginTop: 10,
-              color: '#fff',
-            }}
+            style={{ width: '100%', padding: 12, minHeight: 160, marginTop: 10, color: '#fff' }}
           />
 
           <textarea
@@ -437,13 +431,7 @@ export default function Admin() {
             placeholder="图片 URL（每行一个，可选）"
             value={imagesText}
             onChange={e => setImagesText(e.target.value)}
-            style={{
-              width: '100%',
-              padding: 12,
-              minHeight: 80,
-              marginTop: 10,
-              color: '#fff',
-            }}
+            style={{ width: '100%', padding: 12, minHeight: 80, marginTop: 10, color: '#fff' }}
           />
 
           <div style={{ display: 'flex', gap: 12, marginTop: 10, flexWrap: 'wrap' }}>
@@ -498,17 +486,20 @@ export default function Admin() {
                 <a href={`/post?id=${p.id}`} style={{ color: '#7cc4ff' }}>
                   {p.title}
                 </a>
-                <button
-                  onClick={() => deletePost(p.id)}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: '#ff7b7b',
-                    cursor: 'pointer',
-                  }}
-                >
-                  删除
-                </button>
+
+                {myRole === 'admin' && (
+                  <button
+                    onClick={() => deletePost(p.id)}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: '#ff7b7b',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    删除
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -591,13 +582,7 @@ export default function Admin() {
             placeholder="公告内容"
             value={noticeContent}
             onChange={e => setNoticeContent(e.target.value)}
-            style={{
-              width: '100%',
-              padding: 12,
-              minHeight: 100,
-              marginTop: 10,
-              color: '#fff',
-            }}
+            style={{ width: '100%', padding: 12, minHeight: 100, marginTop: 10, color: '#fff' }}
           />
 
           <div style={{ display: 'flex', gap: 12, marginTop: 10 }}>
@@ -822,6 +807,7 @@ export default function Admin() {
                 <div>📱 {a.name} {a.version}</div>
                 <div style={{ opacity: 0.7, fontSize: 13 }}>{a.size}</div>
                 <div style={{ marginTop: 6 }}>{a.description}</div>
+
                 <button
                   className="glass"
                   onClick={() => deleteApp(a.id)}
