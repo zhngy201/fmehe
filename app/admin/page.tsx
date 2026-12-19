@@ -49,19 +49,24 @@ export default function Admin() {
       return;
     }
 
+    let role = 'user';
+
     try {
       const payload = JSON.parse(atob(t.split('.')[1]));
       setMyId(payload.id);
-      setMyRole(payload.role || 'user');
+      role = payload.role || 'user';
+      setMyRole(role);
     } catch {
       router.push('/login');
       return;
     }
 
-    refresh();
+    refresh(role);
   }, [router]);
 
-  const refresh = async () => {
+  const refresh = async (roleOverride?: string) => {
+    const role = roleOverride || myRole;
+
     fetch('/api/posts')
       .then(r => r.json())
       .then(d => { if (Array.isArray(d)) setPosts(d); })
@@ -84,7 +89,7 @@ export default function Admin() {
       if (Array.isArray(d)) setApps(d);
     }
 
-    if (myRole !== 'admin') return;
+    if (role !== 'admin') return;
 
     const headers = { Authorization: `Bearer ${token()}` };
 
@@ -146,7 +151,32 @@ export default function Admin() {
 
   const deletePost = async (id: number) => {
     if (!confirm('确定删除这篇文章？')) return;
-    await fetch('/api/admin/posts', {
+    await fetch('/api/posts', {
+      method: 'DELETE',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token()}`,
+      },
+      body: JSON.stringify({ id }),
+    });
+    refresh();
+  };
+
+  const saveFile = async (id: number, displayName: string, folder: string) => {
+    await fetch('/api/rename-file', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token()}`,
+      },
+      body: JSON.stringify({ id, display_name: displayName, folder }),
+    });
+    refresh();
+  };
+
+  const deleteFile = async (id: number) => {
+    if (!confirm('确定删除这个文件？')) return;
+    await fetch('/api/files', {
       method: 'DELETE',
       headers: {
         'Content-Type': 'application/json',
@@ -213,31 +243,6 @@ export default function Admin() {
         Authorization: `Bearer ${token()}`,
       },
       body: JSON.stringify({ id: a.id, active: a.active ? 0 : 1 }),
-    });
-    refresh();
-  };
-
-  const saveFile = async (id: number, displayName: string, folder: string) => {
-    await fetch('/api/admin/rename-file', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token()}`,
-      },
-      body: JSON.stringify({ id, display_name: displayName, folder }),
-    });
-    refresh();
-  };
-
-  const deleteFile = async (id: number) => {
-    if (!confirm('确定删除这个文件？')) return;
-    await fetch('/api/admin/files', {
-      method: 'DELETE',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token()}`,
-      },
-      body: JSON.stringify({ id }),
     });
     refresh();
   };
@@ -341,23 +346,25 @@ export default function Admin() {
     (a.content || '').toLowerCase().includes(noticeSearch.toLowerCase())
   );
 
+  const tabs = [
+    ['posts', '📝 发文章'],
+    ['files', '📁 管文件'],
+    ...(myRole === 'admin'
+      ? [
+          ['announce', '📢 管公告'],
+          ['users', '👥 管用户'],
+          ['appeals', '📩 申诉'],
+          ['apps', '📱 管软件'],
+        ]
+      : []),
+  ];
+
   return (
     <div className="glass" style={{ padding: 28, maxWidth: 1000, margin: '0 auto' }}>
       <h2 style={{ marginBottom: 18 }}>🛠️ 管理面板</h2>
 
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 24 }}>
-        {[
-          ['posts', '📝 发文章'],
-          ...(myRole === 'admin'
-            ? [
-                ['files', '📁 管文件'],
-                ['announce', '📢 管公告'],
-                ['users', '👥 管用户'],
-                ['appeals', '📩 申诉'],
-                ['apps', '📱 管软件'],
-              ]
-            : []),
-        ].map(([id, label]) => (
+        {tabs.map(([id, label]) => (
           <button
             key={id as string}
             className="glass"
@@ -377,6 +384,7 @@ export default function Admin() {
           className="glass"
           onClick={() => {
             localStorage.removeItem('token');
+            localStorage.removeItem('role');
             router.push('/login');
           }}
           style={{
@@ -428,7 +436,7 @@ export default function Admin() {
 
           <textarea
             className="glass"
-            placeholder="图片 URL（每行一个，可选）"
+            placeholder="文章配图链接（可选，每行一个，显示在正文下方）"
             value={imagesText}
             onChange={e => setImagesText(e.target.value)}
             style={{ width: '100%', padding: 12, minHeight: 80, marginTop: 10, color: '#fff' }}
@@ -487,19 +495,17 @@ export default function Admin() {
                   {p.title}
                 </a>
 
-                {myRole === 'admin' && (
-                  <button
-                    onClick={() => deletePost(p.id)}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      color: '#ff7b7b',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    删除
-                  </button>
-                )}
+                <button
+                  onClick={() => deletePost(p.id)}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: '#ff7b7b',
+                    cursor: 'pointer',
+                  }}
+                >
+                  删除
+                </button>
               </li>
             ))}
           </ul>
