@@ -20,7 +20,7 @@ export default function Login() {
       localStorage.setItem('token', data.token);
       localStorage.setItem('username', data.username);
       localStorage.setItem('role', data.role);
-      router.push(data.role === 'admin' ? '/admin' : '/');
+      router.push(data.role === 'admin' ? '/admin' : '/admin');
     } else {
       setMsg('❌ 账号或密码错误，请重试');
     }
