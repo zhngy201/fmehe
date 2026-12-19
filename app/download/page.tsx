@@ -41,7 +41,7 @@ type MarsParticle = {
   targetEl: HTMLElement;
 };
 
-type LandFlash = {
+type Flash = {
   x: number; y: number;
   color: string;
   bornAt: number;
@@ -74,7 +74,7 @@ export default function DownloadPage() {
     started: false,
     bursts: [] as BurstParticle[],
     mars: [] as MarsParticle[],
-    flashes: [] as LandFlash[],
+    flashes: [] as Flash[],
     bgFireworks: [] as BgFirework[],
     nextBgTime: Infinity,
   });
@@ -212,41 +212,52 @@ export default function DownloadPage() {
       stateRef.current.started = true;
       setClicked(true);
 
-      const cx = e.clientX;
-      const cy = e.clientY;
+      // 用 canvas 自身坐标校准点击位置
+      const canvasRect = canvas.getBoundingClientRect();
+      const cx = e.clientX - canvasRect.left;
+      const cy = e.clientY - canvasRect.top;
 
-      // 主烟花
+      // 点击位置闪光，明确起点
+      stateRef.current.flashes.push({
+        x: cx,
+        y: cy,
+        color: '#FFFFFF',
+        bornAt: performance.now(),
+        life: 0.55,
+        size: 90,
+      });
+
+      // 主烟花（严格从点击点爆发）
       stateRef.current.bursts.push(...createBurst(cx, cy, 50, 4.2, 0.03));
 
       const els = Array.from(
         contentRef.current?.querySelectorAll('[data-fw]') || []
       ) as HTMLElement[];
-      const n = els.length;
+      const n = Math.max(1, els.length);
 
-      // 落点从点击位置向外均匀辐射
       els.forEach((el, i) => {
-        const baseAngle = (Math.PI * 2 * i) / Math.max(1, n);
-        const angle = baseAngle + (Math.random() - 0.5) * 0.25;
-        const dist = 90 + Math.random() * 80;
+        const baseAngle = (Math.PI * 2 * i) / n;
+        const angle = baseAngle + (Math.random() - 0.5) * 0.15;
+        const dist = 60 + Math.random() * 80;
 
         let lx = cx + Math.cos(angle) * dist;
         let ly = cy + Math.sin(angle) * dist;
-        lx = Math.max(40, Math.min(width - 40, lx));
-        ly = Math.max(60, Math.min(height - 60, ly));
+        lx = Math.max(30, Math.min(width - 30, lx));
+        ly = Math.max(40, Math.min(height - 40, ly));
 
-        const mx = (cx + lx) / 2 + (Math.random() - 0.5) * 30;
-        const my = (cy + ly) / 2 - 20 - Math.random() * 20;
+        const mx = (cx + lx) / 2 + (Math.random() - 0.5) * 20;
+        const my = (cy + ly) / 2 - 10 - Math.random() * 15;
 
         stateRef.current.mars.push({
-          sx: cx + (Math.random() - 0.5) * 15,
-          sy: cy + (Math.random() - 0.5) * 15,
+          sx: cx,
+          sy: cy,
           cx: mx, cy: my,
           tx: lx, ty: ly,
           elapsed: 0,
-          duration: 0.9 + Math.random() * 0.4,
-          delay: i * 0.05,
+          duration: 0.9 + Math.random() * 0.3,
+          delay: i * 0.04,
           color: PALETTE[Math.floor(Math.random() * PALETTE.length)],
-          size: 3.5,
+          size: 4,
           trail: [],
           targetEl: el,
         });
@@ -275,6 +286,7 @@ export default function DownloadPage() {
         stateRef.current.nextBgTime = now + 1600 + Math.random() * 1200;
       }
 
+      // 背景烟花
       for (let i = stateRef.current.bgFireworks.length - 1; i >= 0; i--) {
         const fw = stateRef.current.bgFireworks[i];
 
@@ -347,6 +359,7 @@ export default function DownloadPage() {
         }
       }
 
+      // 主烟花
       for (let i = stateRef.current.bursts.length - 1; i >= 0; i--) {
         const p = stateRef.current.bursts[i];
         p.vy += p.gravity;
@@ -384,6 +397,7 @@ export default function DownloadPage() {
         ctx.fill();
       }
 
+      // 火星
       for (let i = stateRef.current.mars.length - 1; i >= 0; i--) {
         const m = stateRef.current.mars[i];
 
@@ -442,6 +456,7 @@ export default function DownloadPage() {
         }
       }
 
+      // 闪光（点击起点 + 落点）
       for (let i = stateRef.current.flashes.length - 1; i >= 0; i--) {
         const f = stateRef.current.flashes[i];
         const age = (now - f.bornAt) / 1000;
@@ -451,16 +466,16 @@ export default function DownloadPage() {
         }
 
         const p = age / f.life;
-        const r = f.size * (0.3 + p * 0.9);
+        const r = f.size * (0.2 + p * 0.9);
         const alpha = 1 - p;
 
-        ctx.globalAlpha = alpha * 0.9;
+        ctx.globalAlpha = alpha * 0.85;
         ctx.fillStyle = f.color;
         ctx.beginPath();
-        ctx.arc(f.x, f.y, r * 0.4, 0, Math.PI * 2);
+        ctx.arc(f.x, f.y, r * 0.35, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.globalAlpha = alpha * 0.3;
+        ctx.globalAlpha = alpha * 0.25;
         ctx.beginPath();
         ctx.arc(f.x, f.y, r, 0, Math.PI * 2);
         ctx.fill();
@@ -493,6 +508,7 @@ export default function DownloadPage() {
             radial-gradient(circle at 20% 10%, rgba(55, 95, 220, .38), transparent 45%),
             radial-gradient(circle at 80% 20%, rgba(170, 80, 255, .32), transparent 45%),
             linear-gradient(180deg, #050716 0%, #0a1030 45%, #150b2e 100%);
+          touch-action: manipulation;
         }
         .ny-canvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
         .ny-stars {
