@@ -100,25 +100,26 @@ export const onRequestPost = async ({ env, request, data }: any) => {
       );
     }
 
-    await env.DB.prepare(
-      'INSERT INTO files (name, display_name, folder, r2_key, size, mime, user_id) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    )
-      .bind(
-        file.name,
-        displayName,
-        folder,
-        key,
-        file.size,
-        file.type || 'application/octet-stream',
-        user.id
-      )
-      .run();
+    const result = await env.DB.prepare(
+  'INSERT INTO files (name, display_name, folder, r2_key, size, mime, user_id) VALUES (?, ?, ?, ?, ?, ?, ?)'
+)
+  .bind(
+    file.name,
+    displayName,
+    folder,
+    key,
+    file.size,
+    file.type || 'application/octet-stream',
+    user.id
+  )
+  .run();
 
-    return Response.json({ ok: true, key, name: file.name, size: file.size });
-  } catch (e: any) {
-    return Response.json(
-      { error: '上传失败', details: e.message },
-      { status: 500 }
-    );
+return Response.json({
+  ok: true,
+  id: result.meta.last_row_id,
+  key,
+  name: file.name,
+  size: file.size,
+});
   }
 };
