@@ -40,7 +40,6 @@ export default function Admin() {
   const [appUrl, setAppUrl] = useState('');
   const [appMsg, setAppMsg] = useState('');
 
-  // 自定义封禁天数输入，0 = 永久
   const [banInputMap, setBanInputMap] = useState<Record<number, string>>({});
 
   const token = () => localStorage.getItem('token') || '';
@@ -109,9 +108,9 @@ export default function Admin() {
     }
   };
 
-  // 直接上传正文图片，并把 ![](url) 插入正文
   const uploadArticleImage = async (file: File) => {
     setUploadingImg(true);
+
     try {
       const form = new FormData();
       form.append('file', file);
@@ -143,6 +142,7 @@ export default function Admin() {
 
   const publishPost = async () => {
     setPostMsg('');
+
     if (!title || !content) {
       setPostMsg('请先写标题和正文');
       return;
@@ -180,6 +180,7 @@ export default function Admin() {
 
   const deletePost = async (id: number) => {
     if (!confirm('确定删除这篇文章？')) return;
+
     await fetch('/api/posts', {
       method: 'DELETE',
       headers: {
@@ -188,6 +189,7 @@ export default function Admin() {
       },
       body: JSON.stringify({ id }),
     });
+
     refresh();
   };
 
@@ -200,11 +202,13 @@ export default function Admin() {
       },
       body: JSON.stringify({ id, display_name: displayName, folder }),
     });
+
     refresh();
   };
 
   const deleteFile = async (id: number) => {
     if (!confirm('确定删除这个文件？')) return;
+
     await fetch('/api/files', {
       method: 'DELETE',
       headers: {
@@ -213,6 +217,7 @@ export default function Admin() {
       },
       body: JSON.stringify({ id }),
     });
+
     refresh();
   };
 
@@ -253,6 +258,7 @@ export default function Admin() {
 
   const deleteNotice = async (id: number) => {
     if (!confirm('确定删除这条公告？')) return;
+
     await fetch('/api/admin/announcement', {
       method: 'DELETE',
       headers: {
@@ -261,6 +267,7 @@ export default function Admin() {
       },
       body: JSON.stringify({ id }),
     });
+
     refresh();
   };
 
@@ -273,6 +280,7 @@ export default function Admin() {
       },
       body: JSON.stringify({ id: a.id, active: a.active ? 0 : 1 }),
     });
+
     refresh();
   };
 
@@ -305,7 +313,11 @@ export default function Admin() {
     }
   };
 
-  const handleAppeal = async (appealId: number, userId: number, action: string) => {
+  const handleAppeal = async (
+    appealId: number,
+    userId: number,
+    action: string
+  ) => {
     const res = await fetch('/api/admin/appeals', {
       method: 'POST',
       headers: {
@@ -318,8 +330,27 @@ export default function Admin() {
     if (res.ok) refresh();
   };
 
+  const deleteAppeal = async (id: number) => {
+    if (!confirm('确定删除这条申诉记录？')) return;
+
+    const res = await fetch(`/api/admin/appeals?id=${id}`, {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${token()}`,
+      },
+    });
+
+    if (res.ok) {
+      refresh();
+    } else {
+      const d = await res.json().catch(() => ({}));
+      alert('删除失败：' + (d.error || res.status));
+    }
+  };
+
   const publishApp = async () => {
     setAppMsg('');
+
     if (!appName || !appVersion || !appUrl) {
       setAppMsg('软件名、版本号、下载地址不能为空');
       return;
@@ -358,6 +389,7 @@ export default function Admin() {
 
   const deleteApp = async (id: number) => {
     if (!confirm('确定删除这个软件版本？')) return;
+
     await fetch('/api/admin/apps', {
       method: 'DELETE',
       headers: {
@@ -366,23 +398,28 @@ export default function Admin() {
       },
       body: JSON.stringify({ id }),
     });
+
     refresh();
   };
 
-  const filteredPosts = posts.filter(p =>
-    !postSearch || (p.title || '').toLowerCase().includes(postSearch.toLowerCase())
+  const filteredPosts = posts.filter(
+    p =>
+      !postSearch ||
+      (p.title || '').toLowerCase().includes(postSearch.toLowerCase())
   );
 
-  const filteredFiles = files.filter(f =>
-    !fileSearch ||
-    (f.name || '').toLowerCase().includes(fileSearch.toLowerCase()) ||
-    (f.display_name || '').toLowerCase().includes(fileSearch.toLowerCase())
+  const filteredFiles = files.filter(
+    f =>
+      !fileSearch ||
+      (f.name || '').toLowerCase().includes(fileSearch.toLowerCase()) ||
+      (f.display_name || '').toLowerCase().includes(fileSearch.toLowerCase())
   );
 
-  const filteredNotices = announcements.filter(a =>
-    !noticeSearch ||
-    (a.title || '').toLowerCase().includes(noticeSearch.toLowerCase()) ||
-    (a.content || '').toLowerCase().includes(noticeSearch.toLowerCase())
+  const filteredNotices = announcements.filter(
+    a =>
+      !noticeSearch ||
+      (a.title || '').toLowerCase().includes(noticeSearch.toLowerCase()) ||
+      (a.content || '').toLowerCase().includes(noticeSearch.toLowerCase())
   );
 
   const fmtBan = (u: any) => {
@@ -482,7 +519,13 @@ export default function Admin() {
             placeholder="文章正文（支持 Markdown）"
             value={content}
             onChange={e => setContent(e.target.value)}
-            style={{ width: '100%', padding: 12, minHeight: 160, marginTop: 10, color: '#fff' }}
+            style={{
+              width: '100%',
+              padding: 12,
+              minHeight: 160,
+              marginTop: 10,
+              color: '#fff',
+            }}
           />
 
           <div style={{ marginTop: 10 }}>
@@ -501,7 +544,9 @@ export default function Admin() {
               className="glass"
               style={{ marginLeft: 8, padding: 6, color: '#fff' }}
             />
-            {uploadingImg && <span style={{ marginLeft: 8, fontSize: 13 }}>上传中…</span>}
+            {uploadingImg && (
+              <span style={{ marginLeft: 8, fontSize: 13 }}>上传中…</span>
+            )}
           </div>
 
           <div style={{ display: 'flex', gap: 12, marginTop: 10, flexWrap: 'wrap' }}>
@@ -539,7 +584,12 @@ export default function Admin() {
             placeholder="搜索文章标题"
             value={postSearch}
             onChange={e => setPostSearch(e.target.value)}
-            style={{ width: '100%', padding: 10, marginBottom: 10, color: '#fff' }}
+            style={{
+              width: '100%',
+              padding: 10,
+              marginBottom: 10,
+              color: '#fff',
+            }}
           />
 
           <ul>
@@ -596,7 +646,12 @@ export default function Admin() {
             placeholder="搜索文件名"
             value={fileSearch}
             onChange={e => setFileSearch(e.target.value)}
-            style={{ width: '100%', padding: 10, marginTop: 10, color: '#fff' }}
+            style={{
+              width: '100%',
+              padding: 10,
+              marginTop: 10,
+              color: '#fff',
+            }}
           />
 
           <ul style={{ marginTop: 16 }}>
@@ -606,9 +661,19 @@ export default function Admin() {
               return (
                 <li
                   key={f.id}
-                  style={{ padding: 12, borderBottom: '1px solid rgba(255,255,255,.08)' }}
+                  style={{
+                    padding: 12,
+                    borderBottom: '1px solid rgba(255,255,255,.08)',
+                  }}
                 >
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      gap: 8,
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                    }}
+                  >
                     <span>📄 {f.name}</span>
                     {f.user_id === myId && (
                       <span style={{ fontSize: 12, color: '#b8a9ff' }}>我的</span>
@@ -616,7 +681,14 @@ export default function Admin() {
                   </div>
 
                   {canManage ? (
-                    <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        gap: 8,
+                        marginTop: 8,
+                        flexWrap: 'wrap',
+                      }}
+                    >
                       <input
                         className="glass"
                         defaultValue={f.display_name || f.name}
@@ -632,7 +704,11 @@ export default function Admin() {
                         defaultValue={f.folder || '根目录'}
                         placeholder="文件夹"
                         onBlur={e =>
-                          saveFile(f.id, f.display_name || f.name, e.target.value)
+                          saveFile(
+                            f.id,
+                            f.display_name || f.name,
+                            e.target.value
+                          )
                         }
                         style={{ padding: 8, color: '#fff' }}
                       />
@@ -650,8 +726,15 @@ export default function Admin() {
                       </button>
                     </div>
                   ) : (
-                    <div style={{ marginTop: 8, opacity: 0.75, fontSize: 13 }}>
-                      名称：{f.display_name || f.name} · 文件夹：{f.folder || '根目录'}
+                    <div
+                      style={{
+                        marginTop: 8,
+                        opacity: 0.75,
+                        fontSize: 13,
+                      }}
+                    >
+                      名称：{f.display_name || f.name} · 文件夹：
+                      {f.folder || '根目录'}
                     </div>
                   )}
                 </li>
@@ -670,7 +753,12 @@ export default function Admin() {
             placeholder="公告标题"
             value={noticeTitle}
             onChange={e => setNoticeTitle(e.target.value)}
-            style={{ width: '100%', padding: 12, marginTop: 10, color: '#fff' }}
+            style={{
+              width: '100%',
+              padding: 12,
+              marginTop: 10,
+              color: '#fff',
+            }}
           />
 
           <textarea
@@ -678,7 +766,13 @@ export default function Admin() {
             placeholder="公告内容"
             value={noticeContent}
             onChange={e => setNoticeContent(e.target.value)}
-            style={{ width: '100%', padding: 12, minHeight: 100, marginTop: 10, color: '#fff' }}
+            style={{
+              width: '100%',
+              padding: 12,
+              minHeight: 100,
+              marginTop: 10,
+              color: '#fff',
+            }}
           />
 
           <div style={{ display: 'flex', gap: 12, marginTop: 10 }}>
@@ -686,7 +780,11 @@ export default function Admin() {
               className="glass"
               value={noticeTop}
               onChange={e => setNoticeTop(e.target.value)}
-              style={{ padding: 12, color: '#fff', background: '#24243e' }}
+              style={{
+                padding: 12,
+                color: '#fff',
+                background: '#24243e',
+              }}
             >
               <option value="普通公告">普通公告</option>
               <option value="重要公告（置顶）">重要公告（置顶）</option>
@@ -696,7 +794,11 @@ export default function Admin() {
               className="glass"
               value={noticeActive}
               onChange={e => setNoticeActive(e.target.value)}
-              style={{ padding: 12, color: '#fff', background: '#24243e' }}
+              style={{
+                padding: 12,
+                color: '#fff',
+                background: '#24243e',
+              }}
             >
               <option value="立即显示">立即显示</option>
               <option value="先隐藏">先隐藏</option>
@@ -706,7 +808,11 @@ export default function Admin() {
           <button
             className="glass"
             onClick={publishNotice}
-            style={{ marginTop: 12, padding: '10px 24px', cursor: 'pointer' }}
+            style={{
+              marginTop: 12,
+              padding: '10px 24px',
+              cursor: 'pointer',
+            }}
           >
             发布公告
           </button>
@@ -718,14 +824,22 @@ export default function Admin() {
             placeholder="搜索公告"
             value={noticeSearch}
             onChange={e => setNoticeSearch(e.target.value)}
-            style={{ width: '100%', padding: 10, marginBottom: 10, color: '#fff' }}
+            style={{
+              width: '100%',
+              padding: 10,
+              marginBottom: 10,
+              color: '#fff',
+            }}
           />
 
           <ul>
             {filteredNotices.map(a => (
               <li
                 key={a.id}
-                style={{ padding: 12, borderBottom: '1px solid rgba(255,255,255,.08)' }}
+                style={{
+                  padding: 12,
+                  borderBottom: '1px solid rgba(255,255,255,.08)',
+                }}
               >
                 <div>
                   [{a.active ? '显示中' : '已隐藏'}] {a.title || '无标题'}
@@ -745,7 +859,11 @@ export default function Admin() {
                   <button
                     className="glass"
                     onClick={() => deleteNotice(a.id)}
-                    style={{ padding: '4px 10px', color: '#ff7b7b', cursor: 'pointer' }}
+                    style={{
+                      padding: '4px 10px',
+                      color: '#ff7b7b',
+                      cursor: 'pointer',
+                    }}
                   >
                     删除
                   </button>
@@ -768,8 +886,13 @@ export default function Admin() {
           </thead>
           <tbody>
             {users.map(u => (
-              <tr key={u.id} style={{ borderBottom: '1px solid rgba(255,255,255,.08)' }}>
-                <td>{u.username} {u.id === myId && '(我)'}</td>
+              <tr
+                key={u.id}
+                style={{ borderBottom: '1px solid rgba(255,255,255,.08)' }}
+              >
+                <td>
+                  {u.username} {u.id === myId && '(我)'}
+                </td>
                 <td>{u.role === 'admin' ? '管理员' : '普通用户'}</td>
                 <td
                   style={{
@@ -779,7 +902,14 @@ export default function Admin() {
                 >
                   {fmtBan(u)}
                 </td>
-                <td style={{ display: 'flex', gap: 8, padding: 8, flexWrap: 'wrap' }}>
+                <td
+                  style={{
+                    display: 'flex',
+                    gap: 8,
+                    padding: 8,
+                    flexWrap: 'wrap',
+                  }}
+                >
                   {u.id !== myId && (
                     <>
                       {u.status === 'banned' ? (
@@ -805,7 +935,9 @@ export default function Admin() {
                             }
                             style={{ width: 70, padding: 6, color: '#fff' }}
                           />
-                          <span style={{ fontSize: 12, opacity: 0.75 }}>天(0永久)</span>
+                          <span style={{ fontSize: 12, opacity: 0.75 }}>
+                            天(0永久)
+                          </span>
 
                           <button
                             className="glass"
@@ -825,7 +957,10 @@ export default function Admin() {
                       <button
                         className="glass"
                         onClick={() =>
-                          handleUserAction(u.id, u.role === 'admin' ? 'demote' : 'promote')
+                          handleUserAction(
+                            u.id,
+                            u.role === 'admin' ? 'demote' : 'promote'
+                          )
                         }
                       >
                         {u.role === 'admin' ? '降权' : '提权'}
@@ -849,24 +984,59 @@ export default function Admin() {
       {tab === 'appeals' && (
         <ul>
           {appeals.map(a => (
-            <li key={a.id} style={{ padding: 12, borderBottom: '1px solid rgba(255,255,255,.08)' }}>
-              <p>{a.username}：{a.reason} [{a.status}]</p>
-              {a.status === 'pending' && (
-                <>
+            <li
+              key={a.id}
+              style={{
+                padding: 12,
+                borderBottom: '1px solid rgba(255,255,255,.08)',
+              }}
+            >
+              <p style={{ marginBottom: 6 }}>
+                {a.username}：{a.reason}{' '}
+                <span
+                  style={{
+                    color:
+                      a.status === 'pending'
+                        ? '#FFE8A3'
+                        : a.status === 'approved'
+                        ? '#7cc4ff'
+                        : '#ff7b7b',
+                  }}
+                >
+                  [{a.status}]
+                </span>
+              </p>
+
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {a.status === 'pending' ? (
+                  <>
+                    <button
+                      className="glass"
+                      onClick={() =>
+                        handleAppeal(a.id, a.user_id, 'approve')
+                      }
+                    >
+                      同意
+                    </button>
+                    <button
+                      className="glass"
+                      onClick={() =>
+                        handleAppeal(a.id, a.user_id, 'reject')
+                      }
+                    >
+                      驳回
+                    </button>
+                  </>
+                ) : (
                   <button
                     className="glass"
-                    onClick={() => handleAppeal(a.id, a.user_id, 'approve')}
+                    onClick={() => deleteAppeal(a.id)}
+                    style={{ color: '#ff7b7b' }}
                   >
-                    同意
+                    删除申诉
                   </button>
-                  <button
-                    className="glass"
-                    onClick={() => handleAppeal(a.id, a.user_id, 'reject')}
-                  >
-                    驳回
-                  </button>
-                </>
-              )}
+                )}
+              </div>
             </li>
           ))}
         </ul>
@@ -881,7 +1051,12 @@ export default function Admin() {
             placeholder="软件名，例如 Glass Hub"
             value={appName}
             onChange={e => setAppName(e.target.value)}
-            style={{ width: '100%', padding: 12, marginTop: 10, color: '#fff' }}
+            style={{
+              width: '100%',
+              padding: 12,
+              marginTop: 10,
+              color: '#fff',
+            }}
           />
 
           <input
@@ -889,7 +1064,12 @@ export default function Admin() {
             placeholder="版本号，例如 v1.0.0"
             value={appVersion}
             onChange={e => setAppVersion(e.target.value)}
-            style={{ width: '100%', padding: 12, marginTop: 10, color: '#fff' }}
+            style={{
+              width: '100%',
+              padding: 12,
+              marginTop: 10,
+              color: '#fff',
+            }}
           />
 
           <input
@@ -897,7 +1077,12 @@ export default function Admin() {
             placeholder="安装包大小，例如 15 MB"
             value={appSize}
             onChange={e => setAppSize(e.target.value)}
-            style={{ width: '100%', padding: 12, marginTop: 10, color: '#fff' }}
+            style={{
+              width: '100%',
+              padding: 12,
+              marginTop: 10,
+              color: '#fff',
+            }}
           />
 
           <textarea
@@ -905,7 +1090,13 @@ export default function Admin() {
             placeholder="软件描述"
             value={appDesc}
             onChange={e => setAppDesc(e.target.value)}
-            style={{ width: '100%', padding: 12, minHeight: 80, marginTop: 10, color: '#fff' }}
+            style={{
+              width: '100%',
+              padding: 12,
+              minHeight: 80,
+              marginTop: 10,
+              color: '#fff',
+            }}
           />
 
           <textarea
@@ -913,7 +1104,13 @@ export default function Admin() {
             placeholder="更新日志"
             value={appChangelog}
             onChange={e => setAppChangelog(e.target.value)}
-            style={{ width: '100%', padding: 12, minHeight: 80, marginTop: 10, color: '#fff' }}
+            style={{
+              width: '100%',
+              padding: 12,
+              minHeight: 80,
+              marginTop: 10,
+              color: '#fff',
+            }}
           />
 
           <input
@@ -921,13 +1118,22 @@ export default function Admin() {
             placeholder="下载地址，例如 /api/download?id=12&download=1"
             value={appUrl}
             onChange={e => setAppUrl(e.target.value)}
-            style={{ width: '100%', padding: 12, marginTop: 10, color: '#fff' }}
+            style={{
+              width: '100%',
+              padding: 12,
+              marginTop: 10,
+              color: '#fff',
+            }}
           />
 
           <button
             className="glass"
             onClick={publishApp}
-            style={{ marginTop: 12, padding: '10px 24px', cursor: 'pointer' }}
+            style={{
+              marginTop: 12,
+              padding: '10px 24px',
+              cursor: 'pointer',
+            }}
           >
             发布软件版本
           </button>
@@ -937,15 +1143,28 @@ export default function Admin() {
           <h3 style={{ marginTop: 28 }}>已发布软件</h3>
           <ul>
             {apps.map(a => (
-              <li key={a.id} style={{ padding: 12, borderBottom: '1px solid rgba(255,255,255,.08)' }}>
-                <div>📱 {a.name} {a.version}</div>
+              <li
+                key={a.id}
+                style={{
+                  padding: 12,
+                  borderBottom: '1px solid rgba(255,255,255,.08)',
+                }}
+              >
+                <div>
+                  📱 {a.name} {a.version}
+                </div>
                 <div style={{ opacity: 0.7, fontSize: 13 }}>{a.size}</div>
                 <div style={{ marginTop: 6 }}>{a.description}</div>
 
                 <button
                   className="glass"
                   onClick={() => deleteApp(a.id)}
-                  style={{ marginTop: 8, padding: '4px 10px', color: '#ff7b7b', cursor: 'pointer' }}
+                  style={{
+                    marginTop: 8,
+                    padding: '4px 10px',
+                    color: '#ff7b7b',
+                    cursor: 'pointer',
+                  }}
                 >
                   删除
                 </button>
