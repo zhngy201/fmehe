@@ -701,14 +701,14 @@ export default function DownloadPage() {
             🎆 点击屏幕任意位置
           </div>
           <div style={{ opacity: 0.82, color: '#DCE5FF', textAlign: 'center', padding: '0 20px' }}>
-            烟花在点击处炸开，火星四散，内容从落点长出并归位
+            有烟花出现，有惊喜出现
           </div>
         </div>
 
         <div ref={contentRef} className="ny-content">
           <div data-fw style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <div style={{ fontWeight: 800, letterSpacing: 1, color: '#EAF2FF' }}>
-              ✨ Glass Hub · 跨年夜
+              ✨ 相关软件下载页
             </div>
             <div style={{ display: 'flex', gap: 10 }}>
               <Link href="/" className="glass" style={{ padding: '8px 16px', borderRadius: 999, color: '#E8ECFF' }}>🏠 首页</Link>
@@ -718,11 +718,11 @@ export default function DownloadPage() {
 
           <div data-fw style={{ textAlign: 'center', padding: '40px 0 20px' }}>
             <div className="glass" style={{ display: 'inline-block', padding: '8px 18px', borderRadius: 999, color: '#FFE8A3' }}>
-              🎆 公历跨年倒计时
+              🎆 2027公历跨年倒计时
             </div>
-            <h1 className="ny-title">软件下载 · 跨年夜</h1>
+            <h1 className="ny-title">软件下载</h1>
             <p style={{ opacity: 0.84, color: '#D9E3FF', marginTop: 10 }}>
-              烟花盛放的瞬间，下载按钮飞回原位
+              2027跨年特殊界面
             </p>
           </div>
 
@@ -774,9 +774,9 @@ export default function DownloadPage() {
               </>
             ) : (
               <>
-                <h2 style={{ color: '#F3F6FF' }}>📱 客户端即将发布</h2>
+                <h2 style={{ color: '#F3F6FF' }}>📱 客户端待开发</h2>
                 <p style={{ marginTop: 10, color: '#DCE5FF', opacity: 0.85 }}>
-                  后台发布版本后这里会出现下载按钮
+                  后台版本待发布
                 </p>
               </>
             )}
