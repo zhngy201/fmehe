@@ -30,9 +30,8 @@ const LUCKY_SIGNS = [
 const BLESS_TEXTS = ['新年快乐', '万事如意', '心想事成', '大吉大利', '阖家幸福'];
 
 const MAX_TEXT_POINTS = 1200;
-
 const FLY_END = 1.4;
-const STABLE_END = 3.4;
+const STABLE_END = 3.2;
 const FADE_DUR = 1.4;
 
 type Kind = 'peony' | 'chrysanthemum' | 'willow' | 'ring';
@@ -200,8 +199,6 @@ export default function DownloadPage() {
   const [countdown, setCountdown] = useState({
     days: 0, hours: 0, minutes: 0, seconds: 0,
   });
-
-  const [eggModal, setEggModal] = useState(false);
   const [eggBanner, setEggBanner] = useState('');
   const [isNewYearDay, setIsNewYearDay] = useState(false);
   const [luckySign, setLuckySign] = useState('');
@@ -221,6 +218,7 @@ export default function DownloadPage() {
     blocks: [] as BlockState[],
     bgLimit: 2,
     dense: false,
+    blessTriggered: false,
     spawnText: null as ((cx: number, cy: number, text: string) => void) | null,
   });
 
@@ -269,11 +267,13 @@ export default function DownloadPage() {
     stateRef.current.bgLimit = 4;
     stateRef.current.nextBgTime = performance.now() + 60;
 
-    setTimeout(() => triggerBless('新年快乐'), 200);
-    setTimeout(() => triggerBless('万事如意'), 4600);
-    setTimeout(() => triggerBless('心想事成'), 9000);
+    // 随机三条不重复的祝福语，间隔 5 秒
+    const pool = [...BLESS_TEXTS].sort(() => Math.random() - 0.5);
+    const picks = pool.slice(0, 3);
 
-    setTimeout(() => setEggModal(true), 13000);
+    picks.forEach((text, idx) => {
+      setTimeout(() => triggerBless(text), 300 + idx * 5000);
+    });
 
     setTimeout(() => {
       stateRef.current.dense = false;
@@ -486,6 +486,29 @@ export default function DownloadPage() {
       return arr;
     };
 
+    const pushBgFirework = (
+      sx: number, sy: number, tx: number, ty: number,
+      duration: number, kind: Kind
+    ) => {
+      stateRef.current.bgFireworks.push({
+        startX: sx,
+        startY: sy,
+        targetX: tx,
+        targetY: ty,
+        riseElapsed: 0,
+        riseDuration: duration,
+        color: PALETTE[Math.floor(Math.random() * PALETTE.length)],
+        kind,
+        exploded: false,
+        explodedAt: 0,
+        particles: [],
+        trail: [],
+        innerBurstAt: 0,
+        innerDone: false,
+        innerColor: PALETTE[Math.floor(Math.random() * PALETTE.length)],
+      });
+    };
+
     const triggerFlyIn = (el: HTMLElement, landingX: number, landingY: number) => {
       const rect = el.getBoundingClientRect();
       const centerX = rect.left + rect.width / 2;
@@ -522,6 +545,19 @@ export default function DownloadPage() {
       const points = getTextPoints(text, width, height, centerY);
       if (points.length === 0) return;
 
+      // 文字周围 3 发牡丹烟花配合
+      const sideOffsets: [number, number][] = [
+        [-width * 0.3, -height * 0.02],
+        [width * 0.3, -height * 0.02],
+        [0, -height * 0.14],
+      ];
+      sideOffsets.forEach(([ox, oy]) => {
+        const sx = Math.max(20, Math.min(width - 20, width / 2 + ox));
+        const tx = sx + (Math.random() - 0.5) * 80;
+        const ty = Math.max(70, centerY + oy);
+        pushBgFirework(sx, height + 10, tx, ty, 0.85 + Math.random() * 0.15, 'peony');
+      });
+
       const particles: TextParticle[] = points.map(pt => ({
         sx: cx + (Math.random() - 0.5) * 26,
         sy: cy + (Math.random() - 0.5) * 26,
@@ -557,7 +593,7 @@ export default function DownloadPage() {
         size: 100,
       });
 
-      stateRef.current.nextBgTime = performance.now() + 5000;
+      stateRef.current.nextBgTime = performance.now() + 2200;
     };
 
     stateRef.current.spawnText = spawnText;
@@ -572,23 +608,10 @@ export default function DownloadPage() {
       const targetX = startX + (Math.random() - 0.5) * 180;
       const targetY = height * (0.14 + Math.random() * 0.26);
 
-      stateRef.current.bgFireworks.push({
-        startX,
-        startY: height + 10,
-        targetX,
-        targetY,
-        riseElapsed: 0,
-        riseDuration: 0.7 + Math.random() * 0.3,
-        color: PALETTE[Math.floor(Math.random() * PALETTE.length)],
-        kind,
-        exploded: false,
-        explodedAt: 0,
-        particles: [],
-        trail: [],
-        innerBurstAt: 0,
-        innerDone: false,
-        innerColor: PALETTE[Math.floor(Math.random() * PALETTE.length)],
-      });
+      pushBgFirework(
+        startX, height + 10, targetX, targetY,
+        0.7 + Math.random() * 0.3, kind
+      );
     };
 
     const handlePointerDown = (e: PointerEvent) => {
@@ -677,10 +700,16 @@ export default function DownloadPage() {
 
       stateRef.current.nextBgTime = performance.now() + 500;
 
-      setTimeout(() => {
-        const text = BLESS_TEXTS[Math.floor(Math.random() * BLESS_TEXTS.length)];
-        triggerBless(text);
-      }, 1200);
+      // 元旦当天首次点击：额外触发一次随机祝福
+      const now = new Date();
+      const isJan1 = now.getMonth() === 0 && now.getDate() === 1;
+      if (isJan1 && !stateRef.current.blessTriggered) {
+        stateRef.current.blessTriggered = true;
+        setTimeout(() => {
+          const text = BLESS_TEXTS[Math.floor(Math.random() * BLESS_TEXTS.length)];
+          triggerBless(text);
+        }, 1400);
+      }
     };
 
     window.addEventListener('pointerdown', handlePointerDown);
@@ -688,7 +717,6 @@ export default function DownloadPage() {
     let raf = 0;
     let stopped = false;
     let lastTime = performance.now();
-    let frameCount = 0;
 
     const loop = (now: number) => {
       if (stopped) return;
@@ -698,8 +726,6 @@ export default function DownloadPage() {
         raf = requestAnimationFrame(loop);
         return;
       }
-
-      frameCount++;
 
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
@@ -1108,38 +1134,6 @@ export default function DownloadPage() {
           animation: nyBtn 3.5s linear infinite;
         }
         @keyframes nyBtn { 0% { background-position: 0% 50%; } 100% { background-position: 260% 50%; } }
-        .ny-egg-modal {
-          position: fixed; inset: 0; z-index: 3000;
-          display: flex; align-items: center; justify-content: center;
-          background: rgba(5, 8, 25, 0.55);
-          backdrop-filter: blur(6px);
-          animation: eggFade 0.5s ease;
-        }
-        @keyframes eggFade { from { opacity: 0; } to { opacity: 1; } }
-        .ny-egg-card {
-          max-width: min(520px, 92vw);
-          padding: 36px 32px;
-          border-radius: 28px;
-          text-align: center;
-          background: linear-gradient(145deg, rgba(255,255,255,.16), rgba(255,255,255,.05));
-          border: 1px solid rgba(255, 220, 140, 0.5);
-          box-shadow: 0 20px 80px rgba(255, 180, 90, 0.35), inset 0 1px 1px rgba(255,255,255,.6);
-          backdrop-filter: blur(20px);
-          animation: eggPop 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
-        }
-        @keyframes eggPop {
-          from { transform: scale(0.7); opacity: 0; }
-          to { transform: scale(1); opacity: 1; }
-        }
-        .ny-egg-title {
-          font-size: clamp(1.6rem, 5vw, 2.4rem);
-          font-weight: 800;
-          background: linear-gradient(100deg, #FFE8A3, #FFB7C5, #7CC4FF, #FFD700);
-          background-size: 300% 100%;
-          -webkit-background-clip: text; background-clip: text; color: transparent;
-          animation: nyTitle 4s linear infinite;
-          margin-bottom: 12px;
-        }
         .ny-banner {
           position: fixed; top: 24px; left: 50%;
           transform: translateX(-50%);
@@ -1174,7 +1168,6 @@ export default function DownloadPage() {
         @media (max-width: 640px) {
           .ny-content { padding: 18px 14px 90px; }
           .ny-card { padding: 20px; }
-          .ny-egg-card { padding: 26px 20px; }
         }
       `}</style>
 
@@ -1270,34 +1263,6 @@ export default function DownloadPage() {
             )}
           </div>
         </div>
-
-        {eggModal && (
-          <div className="ny-egg-modal" onClick={() => setEggModal(false)}>
-            <div className="ny-egg-card" onClick={e => e.stopPropagation()}>
-              <div style={{ fontSize: 56, marginBottom: 8 }}>🎉</div>
-              <div className="ny-egg-title">新年快乐！</div>
-              <p style={{ color: '#E8ECFF', lineHeight: 1.8, marginBottom: 18 }}>
-                Happy New Year · {new Date().getFullYear()}
-              </p>
-              <p style={{ color: '#FFE8A3', fontSize: 0.95, lineHeight: 1.7, marginBottom: 22 }}>
-                {luckySign || LUCKY_SIGNS[0]}
-              </p>
-              <button
-                className="glass"
-                onClick={() => setEggModal(false)}
-                style={{
-                  padding: '10px 28px',
-                  borderRadius: 999,
-                  cursor: 'pointer',
-                  color: '#FFE8A3',
-                  fontWeight: 700,
-                }}
-              >
-                开启新的一年
-              </button>
-            </div>
-          </div>
-        )}
 
         <button
           className="ny-preview-btn"
