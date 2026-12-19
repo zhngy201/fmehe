@@ -15,7 +15,6 @@ export const onRequest = async (context) => {
     });
   }
 
-  // 公开 GET：文章/文件/公告历史/软件列表
   const isPublicGet =
     request.method === 'GET' &&
     (pathname.startsWith('/api/posts') ||
@@ -56,6 +55,7 @@ export const onRequest = async (context) => {
         return Response.json({ error: '用户不存在' }, { status: 401 });
       }
 
+      // 被封禁逻辑：申诉接口放行，其他接口拦截
       if (user.status === 'banned') {
         if (user.banned_until > 0 && user.banned_until < Date.now()) {
           await env.DB.prepare(
@@ -63,19 +63,25 @@ export const onRequest = async (context) => {
           )
             .bind(user.id)
             .run();
-        } else {
+        } else if (!pathname.startsWith('/api/appeal')) {
           const untilStr =
             user.banned_until === 0
               ? '永久'
-              : new Date(user.banned_until).toLocaleString();
+              : new Date(user.banned_until).toLocaleString('zh-CN', {
+                  timeZone: 'Asia/Shanghai',
+                });
+
           return Response.json(
-            { error: `账号已被封禁至：${untilStr}` },
+            {
+              error: `账号已被封禁至：${untilStr}`,
+              banned: true,
+              banned_until: user.banned_until || 0,
+            },
             { status: 403 }
           );
         }
       }
 
-      // 把当前用户给后续接口用
       context.data.user = {
         id: user.id,
         username: user.username,
