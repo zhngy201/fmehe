@@ -481,33 +481,46 @@ export default function Admin() {
           />
 
           <ul>
-            {filteredPosts.map(p => (
-              <li
-                key={p.id}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  padding: 8,
-                  borderBottom: '1px solid rgba(255,255,255,.08)',
-                }}
-              >
-                <a href={`/post?id=${p.id}`} style={{ color: '#7cc4ff' }}>
-                  {p.title}
-                </a>
+            {filteredPosts.map(p => {
+              const canDelete = myRole === 'admin' || p.user_id === myId;
 
-                <button
-                  onClick={() => deletePost(p.id)}
+              return (
+                <li
+                  key={p.id}
                   style={{
-                    background: 'none',
-                    border: 'none',
-                    color: '#ff7b7b',
-                    cursor: 'pointer',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    padding: 8,
+                    borderBottom: '1px solid rgba(255,255,255,.08)',
                   }}
                 >
-                  删除
-                </button>
-              </li>
-            ))}
+                  <a href={`/post?id=${p.id}`} style={{ color: '#7cc4ff' }}>
+                    {p.title}
+                  </a>
+
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    {p.user_id === myId && (
+                      <span style={{ fontSize: 12, color: '#b8a9ff' }}>我的</span>
+                    )}
+
+                    {canDelete && (
+                      <button
+                        onClick={() => deletePost(p.id)}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: '#ff7b7b',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        删除
+                      </button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </>
       )}
@@ -525,48 +538,63 @@ export default function Admin() {
           />
 
           <ul style={{ marginTop: 16 }}>
-            {filteredFiles.map(f => (
-              <li
-                key={f.id}
-                style={{ padding: 12, borderBottom: '1px solid rgba(255,255,255,.08)' }}
-              >
-                <div>📄 {f.name}</div>
+            {filteredFiles.map(f => {
+              const canManage = myRole === 'admin' || f.user_id === myId;
 
-                <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-                  <input
-                    className="glass"
-                    defaultValue={f.display_name || f.name}
-                    placeholder="展示名称"
-                    onBlur={e =>
-                      saveFile(f.id, e.target.value, f.folder || '根目录')
-                    }
-                    style={{ padding: 8, color: '#fff' }}
-                  />
+              return (
+                <li
+                  key={f.id}
+                  style={{ padding: 12, borderBottom: '1px solid rgba(255,255,255,.08)' }}
+                >
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <span>📄 {f.name}</span>
+                    {f.user_id === myId && (
+                      <span style={{ fontSize: 12, color: '#b8a9ff' }}>我的</span>
+                    )}
+                  </div>
 
-                  <input
-                    className="glass"
-                    defaultValue={f.folder || '根目录'}
-                    placeholder="文件夹"
-                    onBlur={e =>
-                      saveFile(f.id, f.display_name || f.name, e.target.value)
-                    }
-                    style={{ padding: 8, color: '#fff' }}
-                  />
+                  {canManage ? (
+                    <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                      <input
+                        className="glass"
+                        defaultValue={f.display_name || f.name}
+                        placeholder="展示名称"
+                        onBlur={e =>
+                          saveFile(f.id, e.target.value, f.folder || '根目录')
+                        }
+                        style={{ padding: 8, color: '#fff' }}
+                      />
 
-                  <button
-                    onClick={() => deleteFile(f.id)}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      color: '#ff7b7b',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    删除
-                  </button>
-                </div>
-              </li>
-            ))}
+                      <input
+                        className="glass"
+                        defaultValue={f.folder || '根目录'}
+                        placeholder="文件夹"
+                        onBlur={e =>
+                          saveFile(f.id, f.display_name || f.name, e.target.value)
+                        }
+                        style={{ padding: 8, color: '#fff' }}
+                      />
+
+                      <button
+                        onClick={() => deleteFile(f.id)}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: '#ff7b7b',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        删除
+                      </button>
+                    </div>
+                  ) : (
+                    <div style={{ marginTop: 8, opacity: 0.75, fontSize: 13 }}>
+                      名称：{f.display_name || f.name} · 文件夹：{f.folder || '根目录'}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </>
       )}
