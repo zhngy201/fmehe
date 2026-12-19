@@ -22,10 +22,10 @@ export default function Admin() {
 
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
-  const [imagesText, setImagesText] = useState('');
   const [bookName, setBookName] = useState('');
   const [postPassword, setPostPassword] = useState('');
   const [postMsg, setPostMsg] = useState('');
+  const [uploadingImg, setUploadingImg] = useState(false);
 
   const [noticeTitle, setNoticeTitle] = useState('');
   const [noticeContent, setNoticeContent] = useState('');
@@ -40,8 +40,8 @@ export default function Admin() {
   const [appUrl, setAppUrl] = useState('');
   const [appMsg, setAppMsg] = useState('');
 
-  // 每个用户对应的封禁时长：1 / 3 / 7 / 0(永久)
- const [banInputMap, setBanInputMap] = useState<Record<number, string>>({});
+  // 自定义封禁天数输入，0 = 永久
+  const [banInputMap, setBanInputMap] = useState<Record<number, string>>({});
 
   const token = () => localStorage.getItem('token') || '';
 
@@ -109,17 +109,44 @@ export default function Admin() {
     }
   };
 
+  // 直接上传正文图片，并把 ![](url) 插入正文
+  const uploadArticleImage = async (file: File) => {
+    setUploadingImg(true);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      form.append('folder', '文章图片');
+      form.append('display_name', file.name);
+
+      const res = await fetch('/api/upload', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token()}`,
+        },
+        body: form,
+      });
+
+      const data = await res.json().catch(() => ({}));
+
+      if (res.ok && data.id) {
+        const url = `/api/download?id=${data.id}`;
+        setContent(prev => `${prev}\n![](${url})\n`);
+      } else {
+        alert('图片上传失败：' + (data.error || res.status));
+      }
+    } catch {
+      alert('图片上传网络错误');
+    } finally {
+      setUploadingImg(false);
+    }
+  };
+
   const publishPost = async () => {
     setPostMsg('');
     if (!title || !content) {
       setPostMsg('请先写标题和正文');
       return;
     }
-
-    const images = imagesText
-      .split(/[\n,]/)
-      .map(s => s.trim())
-      .filter(Boolean);
 
     const res = await fetch('/api/posts', {
       method: 'POST',
@@ -130,7 +157,7 @@ export default function Admin() {
       body: JSON.stringify({
         title,
         content,
-        images,
+        images: [],
         book_id: bookName || null,
         password: postPassword || null,
         sort_order: 0,
@@ -143,7 +170,6 @@ export default function Admin() {
       setPostMsg('✅ 文章已发布');
       setTitle('');
       setContent('');
-      setImagesText('');
       setBookName('');
       setPostPassword('');
       refresh();
@@ -453,19 +479,30 @@ export default function Admin() {
 
           <textarea
             className="glass"
-            placeholder="文章正文"
+            placeholder="文章正文（支持 Markdown）"
             value={content}
             onChange={e => setContent(e.target.value)}
             style={{ width: '100%', padding: 12, minHeight: 160, marginTop: 10, color: '#fff' }}
           />
 
-          <textarea
-            className="glass"
-            placeholder="文章配图链接（可选，每行一个，显示在正文下方）"
-            value={imagesText}
-            onChange={e => setImagesText(e.target.value)}
-            style={{ width: '100%', padding: 12, minHeight: 80, marginTop: 10, color: '#fff' }}
-          />
+          <div style={{ marginTop: 10 }}>
+            <label style={{ fontSize: 13, opacity: 0.8 }}>插入图片：</label>
+            <input
+              type="file"
+              accept="image/*"
+              multiple
+              disabled={uploadingImg}
+              onChange={async e => {
+                const files = Array.from(e.target.files || []);
+                for (const file of files) {
+                  await uploadArticleImage(file);
+                }
+              }}
+              className="glass"
+              style={{ marginLeft: 8, padding: 6, color: '#fff' }}
+            />
+            {uploadingImg && <span style={{ marginLeft: 8, fontSize: 13 }}>上传中…</span>}
+          </div>
 
           <div style={{ display: 'flex', gap: 12, marginTop: 10, flexWrap: 'wrap' }}>
             <input
@@ -754,27 +791,30 @@ export default function Admin() {
                         </button>
                       ) : (
                         <>
-                          <select
+                          <input
+                            type="number"
+                            min={0}
+                            step={1}
                             className="glass"
-                            value={banDaysMap[u.id] ?? 1}
+                            value={banInputMap[u.id] ?? '1'}
                             onChange={e =>
-                              setBanDaysMap({
-                                ...banDaysMap,
-                                [u.id]: Number(e.target.value),
+                              setBanInputMap({
+                                ...banInputMap,
+                                [u.id]: e.target.value,
                               })
                             }
-                            style={{ padding: 6, color: '#fff', background: '#24243e' }}
-                          >
-                            <option value={1}>封1天</option>
-                            <option value={3}>封3天</option>
-                            <option value={7}>封7天</option>
-                            <option value={0}>永久封禁</option>
-                          </select>
+                            style={{ width: 70, padding: 6, color: '#fff' }}
+                          />
+                          <span style={{ fontSize: 12, opacity: 0.75 }}>天(0永久)</span>
 
                           <button
                             className="glass"
                             onClick={() =>
-                              handleUserAction(u.id, 'ban', banDaysMap[u.id] ?? 1)
+                              handleUserAction(
+                                u.id,
+                                'ban',
+                                Number(banInputMap[u.id] ?? 1)
+                              )
                             }
                           >
                             封禁
