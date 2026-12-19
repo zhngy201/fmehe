@@ -48,9 +48,20 @@ export default function Admin() {
       return;
     }
     try {
-      const payload = JSON.parse(atob(t.split('.')[1]));
-      setMyId(payload.id);
-    } catch {}
+  const payload = JSON.parse(atob(t.split('.')[1]));
+
+  if (payload.role !== 'admin') {
+    localStorage.removeItem('token');
+    router.replace('/');
+    return;
+  }
+
+  setMyId(payload.id);
+} catch {
+  localStorage.removeItem('token');
+  router.replace('/login');
+  return;
+}
     refresh();
   }, [router]);
 
