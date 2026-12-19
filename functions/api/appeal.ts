@@ -1,9 +1,36 @@
-export const onRequestPost = async ({ env, request }) => {
-    const { reason } = await request.json();
-    const authHeader = request.headers.get('Authorization');
-    // ¼òµ¥½âÎö token »ñÈ¡ÓÃ»§ĞÅÏ¢£¨Êµ¼ÊÉú²úÓ¦ÑÏ¸ñÑéÖ¤£©
-    const payload = JSON.parse(atob(authHeader.split(' ')[1].split('.')[1]));
+export const onRequestPost = async ({ env, request, data }: any) => {
+  try {
+    const user = data?.user;
+    if (!user) {
+      return Response.json({ error: 'æœªç™»å½•' }, { status: 401 });
+    }
 
-    await env.DB.prepare('INSERT INTO appeals (user_id, username, reason) VALUES (?, ?, ?)').bind(payload.id, payload.username, reason).run();
+    const { reason } = await request.json();
+    if (!reason || !String(reason).trim()) {
+      return Response.json({ error: 'è¯·å¡«å†™ç”³è¯‰ç†ç”±' }, { status: 400 });
+    }
+
+    const exist: any = await env.DB.prepare(
+      "SELECT id FROM appeals WHERE user_id = ? AND status = 'pending'"
+    )
+      .bind(user.id)
+      .first();
+
+    if (exist) {
+      return Response.json(
+        { error: 'ä½ å·²æœ‰ä¸€æ¡å¾…å¤„ç†çš„ç”³è¯‰ï¼Œè¯·ç­‰å¾…ç®¡ç†å‘˜å®¡æ ¸' },
+        { status: 400 }
+      );
+    }
+
+    await env.DB.prepare(
+      'INSERT INTO appeals (user_id, username, reason) VALUES (?, ?, ?)'
+    )
+      .bind(user.id, user.username || '', String(reason).trim())
+      .run();
+
     return Response.json({ ok: true });
+  } catch (e: any) {
+    return Response.json({ error: e.message }, { status: 500 });
+  }
 };
