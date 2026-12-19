@@ -3,6 +3,7 @@ import { jwtVerify } from 'jose';
 export const onRequest = async (context) => {
   const { request, env, next } = context;
   const url = new URL(request.url);
+  const pathname = url.pathname;
 
   if (request.method === 'OPTIONS') {
     return new Response(null, {
@@ -14,10 +15,7 @@ export const onRequest = async (context) => {
     });
   }
 
-  const pathname = url.pathname;
-  const isAdminPath = pathname.startsWith('/api/admin');
-
-  // 公开 GET：文章列表、文件列表、公告历史、软件列表
+  // 公开 GET：文章/文件/公告历史/软件列表
   const isPublicGet =
     request.method === 'GET' &&
     (pathname.startsWith('/api/posts') ||
@@ -25,23 +23,16 @@ export const onRequest = async (context) => {
       pathname.startsWith('/api/ann') ||
       pathname.startsWith('/api/apps'));
 
-  // 需要登录，但普通用户也可以用的接口
-  const userPaths = [
-    '/api/posts',        // POST 发文章 / DELETE 删文章
-    '/api/files',        // DELETE 删文件
-    '/api/upload',       // 上传
-    '/api/rename-file',  // 改文件名/文件夹
-    '/api/appeal',       // 申诉
-  ];
-
-  const needsUserAuth =
+  const needsAuth =
     !isPublicGet &&
-    !isAdminPath &&
-    userPaths.some(p => pathname.startsWith(p));
+    (pathname.startsWith('/api/posts') ||
+      pathname.startsWith('/api/files') ||
+      pathname.startsWith('/api/upload') ||
+      pathname.startsWith('/api/rename-file') ||
+      pathname.startsWith('/api/appeal') ||
+      pathname.startsWith('/api/admin'));
 
-  const needsAdminAuth = isAdminPath;
-
-  if (needsUserAuth || needsAdminAuth) {
+  if (needsAuth) {
     const authHeader = request.headers.get('Authorization');
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
       return Response.json({ error: '未登录' }, { status: 401 });
@@ -56,7 +47,7 @@ export const onRequest = async (context) => {
       const { payload } = await jwtVerify(token, secret);
 
       const user: any = await env.DB.prepare(
-        'SELECT status, role, banned_until FROM users WHERE id = ?'
+        'SELECT id, username, status, role, banned_until FROM users WHERE id = ?'
       )
         .bind(payload.id)
         .first();
@@ -70,7 +61,7 @@ export const onRequest = async (context) => {
           await env.DB.prepare(
             "UPDATE users SET status = 'active', banned_until = 0 WHERE id = ?"
           )
-            .bind(payload.id)
+            .bind(user.id)
             .run();
         } else {
           const untilStr =
@@ -84,7 +75,14 @@ export const onRequest = async (context) => {
         }
       }
 
-      if (needsAdminAuth && user.role !== 'admin') {
+      // 把当前用户给后续接口用
+      context.data.user = {
+        id: user.id,
+        username: user.username,
+        role: user.role,
+      };
+
+      if (pathname.startsWith('/api/admin') && user.role !== 'admin') {
         return Response.json({ error: '无管理员权限' }, { status: 403 });
       }
     } catch {
