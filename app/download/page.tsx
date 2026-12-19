@@ -5,6 +5,10 @@ import Link from 'next/link';
 export default function DownloadPage() {
   const [apps, setApps] = useState<any[]>([]);
   const [entered, setEntered] = useState(false);
+  const [btnStyle, setBtnStyle] = useState({
+    transform: 'translate(0, 0) scale(0.3)',
+    opacity: 0,
+  });
   const [celebrating, setCelebrating] = useState(false);
   const [countdown, setCountdown] = useState({
     days: 0,
@@ -12,9 +16,10 @@ export default function DownloadPage() {
     minutes: 0,
     seconds: 0,
   });
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const enteredRef = useRef(false);
-  const particlesRef = useRef(0);
+  const btnRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     enteredRef.current = entered;
@@ -88,6 +93,7 @@ export default function DownloadPage() {
       x: number; y: number; px: number; py: number;
       vx: number; vy: number; alpha: number; decay: number;
       color: string; size: number; gravity: number; friction: number;
+      delay: number;
     };
 
     type R = {
@@ -112,23 +118,26 @@ export default function DownloadPage() {
 
     const explode = (x: number, y: number, base?: string) => {
       const main = base || palette[Math.floor(Math.random() * palette.length)];
-      const count = 95 + Math.floor(Math.random() * 40);
+      const count = 110 + Math.floor(Math.random() * 40);
 
       flashes.push({ x, y, radius: 18, alpha: 1 });
 
       for (let i = 0; i < count; i++) {
-        const a = (Math.PI * 2 * i) / count + Math.random() * 0.2;
-        const sp = 1.5 + Math.random() * 5.8;
+        const a = (Math.PI * 2 * i) / count + Math.random() * 0.22;
+        const sp = 1.5 + Math.random() * 6.2;
         particles.push({
           x, y, px: x, py: y,
           vx: Math.cos(a) * sp,
-          vy: Math.sin(a) * sp - 1.2,
+          vy: Math.sin(a) * sp - 1.4,
           alpha: 1,
-          decay: 0.009 + Math.random() * 0.014,
-          color: Math.random() < 0.42 ? palette[Math.floor(Math.random() * palette.length)] : main,
+          decay: 0.008 + Math.random() * 0.013,
+          color: Math.random() < 0.42
+            ? palette[Math.floor(Math.random() * palette.length)]
+            : main,
           size: 1.3 + Math.random() * 2.4,
-          gravity: 0.045,
+          gravity: 0.048,
           friction: 0.988,
+          delay: 0,
         });
       }
 
@@ -145,12 +154,15 @@ export default function DownloadPage() {
           size: 2,
           gravity: 0.02,
           friction: 0.95,
+          delay: 0,
         });
       }
     };
 
     const launch = (tx?: number, ty?: number) => {
-      const sx = tx !== undefined ? tx + (Math.random() - 0.5) * 40 : width * (0.12 + Math.random() * 0.76);
+      const sx = tx !== undefined
+        ? tx + (Math.random() - 0.5) * 40
+        : width * (0.12 + Math.random() * 0.76);
       const sy = height + 12;
       const targetX = tx !== undefined ? tx : sx + (Math.random() - 0.5) * 180;
       const targetY = ty !== undefined ? ty : height * (0.12 + Math.random() * 0.34);
@@ -166,15 +178,40 @@ export default function DownloadPage() {
 
     const onDown = (e: PointerEvent) => {
       explode(e.clientX, e.clientY);
+
       if (Math.random() < 0.55) {
-        setTimeout(() => launch(e.clientX, Math.max(70, e.clientY - 120)), 100);
+        setTimeout(
+          () => launch(e.clientX, Math.max(70, e.clientY - 120)),
+          100
+        );
       }
 
       if (!enteredRef.current) {
-        // 等烟花四散下落差不多完成，再让内容归位出现
-        setTimeout(() => {
+        // 1) 立刻让按钮瞬移到点击位置（无过渡）
+        const el = btnRef.current;
+        if (el) {
+          const r = el.getBoundingClientRect();
+          const centerX = r.left + r.width / 2;
+          const centerY = r.top + r.height / 2;
+          const offsetX = e.clientX - centerX;
+          const offsetY = e.clientY - centerY;
+
+          setBtnStyle({
+            transform: `translate(${offsetX}px, ${offsetY}px) scale(0.3)`,
+            opacity: 0,
+          });
+
+          // 2) 下一帧开启过渡，让按钮从点击位置飞回原位
+          setTimeout(() => {
+            setBtnStyle({
+              transform: 'translate(0, 0) scale(1)',
+              opacity: 1,
+            });
+            setEntered(true);
+          }, 60);
+        } else {
           setEntered(true);
-        }, 1250);
+        }
       }
     };
 
@@ -194,7 +231,10 @@ export default function DownloadPage() {
         lastAuto = now;
         if (rockets.length < 4) {
           if (Math.random() < 0.8) launch();
-          else explode(width * (0.2 + Math.random() * 0.6), height * (0.16 + Math.random() * 0.32));
+          else explode(
+            width * (0.2 + Math.random() * 0.6),
+            height * (0.16 + Math.random() * 0.32)
+          );
         }
       }
 
@@ -246,7 +286,8 @@ export default function DownloadPage() {
 
       for (let i = particles.length - 1; i >= 0; i--) {
         const p = particles[i];
-        p.px = p.x; p.py = p.y;
+        p.px = p.x;
+        p.py = p.y;
         p.vy += p.gravity;
         p.vx *= p.friction;
         p.vy *= p.friction;
@@ -270,7 +311,6 @@ export default function DownloadPage() {
       }
 
       if (particles.length > 2200) particles = particles.slice(particles.length - 1800);
-      particlesRef.current = particles.length;
 
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
@@ -342,8 +382,7 @@ export default function DownloadPage() {
           position: relative; z-index: 5;
           max-width: 1000px; margin: 0 auto; padding: 26px 20px 90px;
           opacity: ${entered ? 1 : 0};
-          transform: ${entered ? 'translateY(0)' : 'translateY(26px) scale(.98)'};
-          transition: opacity 1s ease, transform 1s cubic-bezier(.22,1,.36,1);
+          transition: opacity 0.9s ease;
           pointer-events: ${entered ? 'auto' : 'none'};
         }
         .ny-hint {
@@ -402,46 +441,85 @@ export default function DownloadPage() {
 
         {!entered && (
           <div className="ny-hint">
-            <div style={{ fontSize: '1.4rem', color: '#FFE8A3', fontWeight: 800, textAlign: 'center', padding: '0 20px' }}>
+            <div
+              style={{
+                fontSize: '1.4rem',
+                color: '#FFE8A3',
+                fontWeight: 800,
+                textAlign: 'center',
+                padding: '0 20px',
+              }}
+            >
               🎆 点击屏幕任意位置
             </div>
-            <div style={{ opacity: 0.82, color: '#DCE5FF', textAlign: 'center', padding: '0 20px' }}>
-              烟花炸开、四散落下后，下载页自动归位出现
+            <div
+              style={{
+                opacity: 0.82,
+                color: '#DCE5FF',
+                textAlign: 'center',
+                padding: '0 20px',
+              }}
+            >
+              烟花炸开、四散落下，下载按钮从落点飞回原位
             </div>
           </div>
         )}
 
         <div className="ny-content">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 12,
+              flexWrap: 'wrap',
+            }}
+          >
             <div style={{ fontWeight: 800, letterSpacing: 1, color: '#EAF2FF' }}>
               ✨ Glass Hub · 跨年夜
             </div>
 
             <div style={{ display: 'flex', gap: 10 }}>
-              <Link href="/" className="glass" style={{ padding: '8px 16px', borderRadius: 999, color: '#E8ECFF' }}>
+              <Link
+                href="/"
+                className="glass"
+                style={{ padding: '8px 16px', borderRadius: 999, color: '#E8ECFF' }}
+              >
                 🏠 首页
               </Link>
-              <Link href="/admin" className="glass" style={{ padding: '8px 16px', borderRadius: 999, color: '#E8ECFF' }}>
+              <Link
+                href="/admin"
+                className="glass"
+                style={{ padding: '8px 16px', borderRadius: 999, color: '#E8ECFF' }}
+              >
                 🛠️ 后台
               </Link>
             </div>
           </div>
 
           <div style={{ textAlign: 'center', padding: '40px 0 20px' }}>
-            <div className="glass" style={{ display: 'inline-block', padding: '8px 18px', borderRadius: 999, color: '#FFE8A3' }}>
+            <div
+              className="glass"
+              style={{
+                display: 'inline-block',
+                padding: '8px 18px',
+                borderRadius: 999,
+                color: '#FFE8A3',
+              }}
+            >
               🎆 公历跨年倒计时
             </div>
 
             <h1 className="ny-title">软件下载 · 跨年夜</h1>
 
-            <p style={{ opacity: .84, color: '#D9E3FF', marginTop: 10 }}>
-              烟花盛放的瞬间，下载按钮自动归位
+            <p style={{ opacity: 0.84, color: '#D9E3FF', marginTop: 10 }}>
+              烟花盛放的瞬间，下载按钮飞回原位
             </p>
 
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(4, minmax(64px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(64px, 1fr))',
                 gap: 10,
                 maxWidth: 560,
                 margin: '24px auto 0',
@@ -453,11 +531,31 @@ export default function DownloadPage() {
                 ['MINS 分', countdown.minutes],
                 ['SECS 秒', countdown.seconds],
               ].map(([label, val]) => (
-                <div key={label as string} className="glass" style={{ padding: '14px 6px', borderRadius: 18 }}>
-                  <div style={{ fontSize: '1.7rem', fontWeight: 800, color: '#FFE8A3', fontVariantNumeric: 'tabular-nums' }}>
+                <div
+                  key={label as string}
+                  className="glass"
+                  style={{ padding: '14px 6px', borderRadius: 18 }}
+                >
+                  <div
+                    style={{
+                      fontSize: '1.7rem',
+                      fontWeight: 800,
+                      color: '#FFE8A3',
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                  >
                     {pad(Number(val))}
                   </div>
-                  <div style={{ fontSize: '.7rem', opacity: .7, marginTop: 4, letterSpacing: 1 }}>{label}</div>
+                  <div
+                    style={{
+                      fontSize: '.7rem',
+                      opacity: 0.7,
+                      marginTop: 4,
+                      letterSpacing: 1,
+                    }}
+                  >
+                    {label}
+                  </div>
                 </div>
               ))}
             </div>
@@ -472,28 +570,78 @@ export default function DownloadPage() {
           <div className="ny-card" style={{ marginTop: 10, textAlign: 'center' }}>
             {latest ? (
               <>
-                <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                  <h2 style={{ fontSize: '1.5rem', margin: 0, color: '#F3F6FF' }}>📱 {latest.name}</h2>
-                  <span className="glass" style={{ padding: '4px 12px', borderRadius: 999, color: '#7CC4FF', fontSize: '.84rem' }}>{latest.version}</span>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    gap: 12,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <h2 style={{ fontSize: '1.5rem', margin: 0, color: '#F3F6FF' }}>
+                    📱 {latest.name}
+                  </h2>
+                  <span
+                    className="glass"
+                    style={{
+                      padding: '4px 12px',
+                      borderRadius: 999,
+                      color: '#7CC4FF',
+                      fontSize: '.84rem',
+                    }}
+                  >
+                    {latest.version}
+                  </span>
                 </div>
 
-                <p style={{ marginTop: 12, color: '#DCE5FF', opacity: .86 }}>{latest.description || 'Glass Hub 安卓客户端'}</p>
+                <p style={{ marginTop: 12, color: '#DCE5FF', opacity: 0.86 }}>
+                  {latest.description || 'Glass Hub 安卓客户端'}
+                </p>
 
-                <div style={{ marginTop: 22, display: 'inline-flex', gap: 12, flexWrap: 'wrap', justifyContent: 'center' }}>
-                  <a href={latest.download_url} className="ny-gold-btn">⬇️ 立即下载 APK</a>
+                <div
+                  ref={btnRef}
+                  style={{
+                    marginTop: 22,
+                    display: 'inline-flex',
+                    gap: 12,
+                    flexWrap: 'wrap',
+                    justifyContent: 'center',
+                    transition:
+                      'transform 1.4s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.6s ease',
+                    ...btnStyle,
+                  }}
+                >
+                  <a href={latest.download_url} className="ny-gold-btn">
+                    ⬇️ 立即下载 APK
+                  </a>
                 </div>
 
                 {latest.changelog && (
-                  <div style={{ marginTop: 20, padding: 16, borderRadius: 16, background: 'rgba(255,255,255,.06)', border: '1px solid rgba(255,255,255,.12)', whiteSpace: 'pre-wrap', color: '#E6ECFF', textAlign: 'left' }}>
+                  <div
+                    style={{
+                      marginTop: 20,
+                      padding: 16,
+                      borderRadius: 16,
+                      background: 'rgba(255,255,255,.06)',
+                      border: '1px solid rgba(255,255,255,.12)',
+                      whiteSpace: 'pre-wrap',
+                      color: '#E6ECFF',
+                      textAlign: 'left',
+                    }}
+                  >
                     <strong style={{ color: '#FFE8A3' }}>🎉 更新日志</strong>
-                    {'\n'}{latest.changelog}
+                    {'\n'}
+                    {latest.changelog}
                   </div>
                 )}
               </>
             ) : (
               <>
                 <h2 style={{ color: '#F3F6FF' }}>📱 客户端即将发布</h2>
-                <p style={{ marginTop: 10, color: '#DCE5FF', opacity: .85 }}>后台发布版本后这里会出现下载按钮</p>
+                <p style={{ marginTop: 10, color: '#DCE5FF', opacity: 0.85 }}>
+                  后台发布版本后这里会出现下载按钮
+                </p>
               </>
             )}
           </div>
