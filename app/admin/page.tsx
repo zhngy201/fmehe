@@ -41,7 +41,7 @@ export default function Admin() {
   const [appMsg, setAppMsg] = useState('');
 
   // 每个用户对应的封禁时长：1 / 3 / 7 / 0(永久)
-  const [banDaysMap, setBanDaysMap] = useState<Record<number, number>>({});
+ const [banInputMap, setBanInputMap] = useState<Record<number, string>>({});
 
   const token = () => localStorage.getItem('token') || '';
 
