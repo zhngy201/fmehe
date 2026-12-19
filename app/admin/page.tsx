@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 
 export default function Admin() {
   const router = useRouter();
-  const [tab, setTab] = useState<'posts' | 'files' | 'announce' | 'users' | 'appeals'>('posts');
+  const [tab, setTab] = useState<'posts' | 'files' | 'announce' | 'users' | 'appeals' | 'apps'>('posts');
 
   const [myId, setMyId] = useState<number | null>(null);
 
@@ -13,9 +13,15 @@ export default function Admin() {
   const [users, setUsers] = useState<any[]>([]);
   const [appeals, setAppeals] = useState<any[]>([]);
   const [announcements, setAnnouncements] = useState<any[]>([]);
+  const [apps, setApps] = useState<any[]>([]);
+
+  const [postSearch, setPostSearch] = useState('');
+  const [fileSearch, setFileSearch] = useState('');
+  const [noticeSearch, setNoticeSearch] = useState('');
 
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
+  const [imagesText, setImagesText] = useState('');
   const [bookName, setBookName] = useState('');
   const [postPassword, setPostPassword] = useState('');
   const [postMsg, setPostMsg] = useState('');
@@ -24,6 +30,14 @@ export default function Admin() {
   const [noticeContent, setNoticeContent] = useState('');
   const [noticeTop, setNoticeTop] = useState('普通公告');
   const [noticeActive, setNoticeActive] = useState('立即显示');
+
+  const [appName, setAppName] = useState('');
+  const [appVersion, setAppVersion] = useState('');
+  const [appSize, setAppSize] = useState('');
+  const [appDesc, setAppDesc] = useState('');
+  const [appChangelog, setAppChangelog] = useState('');
+  const [appUrl, setAppUrl] = useState('');
+  const [appMsg, setAppMsg] = useState('');
 
   const token = () => localStorage.getItem('token') || '';
 
@@ -70,6 +84,12 @@ export default function Admin() {
       const d = await nr.json();
       if (Array.isArray(d)) setAnnouncements(d);
     }
+
+    const apr = await fetch('/api/apps');
+    if (apr.ok) {
+      const d = await apr.json();
+      if (Array.isArray(d)) setApps(d);
+    }
   };
 
   const publishPost = async () => {
@@ -78,6 +98,11 @@ export default function Admin() {
       setPostMsg('请先写标题和正文');
       return;
     }
+
+    const images = imagesText
+      .split(/[\n,]/)
+      .map(s => s.trim())
+      .filter(Boolean);
 
     const res = await fetch('/api/posts', {
       method: 'POST',
@@ -88,6 +113,7 @@ export default function Admin() {
       body: JSON.stringify({
         title,
         content,
+        images,
         book_id: bookName || null,
         password: postPassword || null,
         sort_order: 0,
@@ -100,6 +126,7 @@ export default function Admin() {
       setPostMsg('✅ 文章已发布');
       setTitle('');
       setContent('');
+      setImagesText('');
       setBookName('');
       setPostPassword('');
       refresh();
@@ -238,6 +265,73 @@ export default function Admin() {
     if (res.ok) refresh();
   };
 
+  const publishApp = async () => {
+    setAppMsg('');
+    if (!appName || !appVersion || !appUrl) {
+      setAppMsg('软件名、版本号、下载地址不能为空');
+      return;
+    }
+
+    const res = await fetch('/api/admin/apps', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token()}`,
+      },
+      body: JSON.stringify({
+        name: appName,
+        version: appVersion,
+        size: appSize,
+        description: appDesc,
+        changelog: appChangelog,
+        download_url: appUrl,
+      }),
+    });
+
+    if (res.ok) {
+      setAppMsg('✅ 软件版本已发布');
+      setAppName('');
+      setAppVersion('');
+      setAppSize('');
+      setAppDesc('');
+      setAppChangelog('');
+      setAppUrl('');
+      refresh();
+    } else {
+      const t = await res.text();
+      setAppMsg('❌ ' + t);
+    }
+  };
+
+  const deleteApp = async (id: number) => {
+    if (!confirm('确定删除这个软件版本？')) return;
+    await fetch('/api/admin/apps', {
+      method: 'DELETE',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token()}`,
+      },
+      body: JSON.stringify({ id }),
+    });
+    refresh();
+  };
+
+  const filteredPosts = posts.filter(p =>
+    !postSearch || (p.title || '').toLowerCase().includes(postSearch.toLowerCase())
+  );
+
+  const filteredFiles = files.filter(f =>
+    !fileSearch ||
+    (f.name || '').toLowerCase().includes(fileSearch.toLowerCase()) ||
+    (f.display_name || '').toLowerCase().includes(fileSearch.toLowerCase())
+  );
+
+  const filteredNotices = announcements.filter(a =>
+    !noticeSearch ||
+    (a.title || '').toLowerCase().includes(noticeSearch.toLowerCase()) ||
+    (a.content || '').toLowerCase().includes(noticeSearch.toLowerCase())
+  );
+
   return (
     <div className="glass" style={{ padding: 28, maxWidth: 1000, margin: '0 auto' }}>
       <h2 style={{ marginBottom: 18 }}>🛠️ 管理面板</h2>
@@ -249,6 +343,7 @@ export default function Admin() {
           ['announce', '📢 管公告'],
           ['users', '👥 管用户'],
           ['appeals', '📩 申诉'],
+          ['apps', '📱 管软件'],
         ].map(([id, label]) => (
           <button
             key={id}
@@ -324,6 +419,20 @@ export default function Admin() {
             }}
           />
 
+          <textarea
+            className="glass"
+            placeholder="图片 URL（每行一个，可选）"
+            value={imagesText}
+            onChange={e => setImagesText(e.target.value)}
+            style={{
+              width: '100%',
+              padding: 12,
+              minHeight: 80,
+              marginTop: 10,
+              color: '#fff',
+            }}
+          />
+
           <div style={{ display: 'flex', gap: 12, marginTop: 10, flexWrap: 'wrap' }}>
             <input
               className="glass"
@@ -353,8 +462,17 @@ export default function Admin() {
           {postMsg && <p style={{ marginTop: 10 }}>{postMsg}</p>}
 
           <h3 style={{ marginTop: 28 }}>已有的文章</h3>
+
+          <input
+            className="glass"
+            placeholder="搜索文章标题"
+            value={postSearch}
+            onChange={e => setPostSearch(e.target.value)}
+            style={{ width: '100%', padding: 10, marginBottom: 10, color: '#fff' }}
+          />
+
           <ul>
-            {posts.map(p => (
+            {filteredPosts.map(p => (
               <li
                 key={p.id}
                 style={{
@@ -387,12 +505,17 @@ export default function Admin() {
       {tab === 'files' && (
         <>
           <h3>管理文件和分类</h3>
-          <p style={{ opacity: 0.7, fontSize: '0.9rem', marginTop: 6 }}>
-            分类就是文件夹，比如：壁纸、文档、视频。
-          </p>
+
+          <input
+            className="glass"
+            placeholder="搜索文件名"
+            value={fileSearch}
+            onChange={e => setFileSearch(e.target.value)}
+            style={{ width: '100%', padding: 10, marginTop: 10, color: '#fff' }}
+          />
 
           <ul style={{ marginTop: 16 }}>
-            {files.map(f => (
+            {filteredFiles.map(f => (
               <li
                 key={f.id}
                 style={{ padding: 12, borderBottom: '1px solid rgba(255,255,255,.08)' }}
@@ -495,8 +618,17 @@ export default function Admin() {
           </button>
 
           <h3 style={{ marginTop: 28 }}>已有公告</h3>
+
+          <input
+            className="glass"
+            placeholder="搜索公告"
+            value={noticeSearch}
+            onChange={e => setNoticeSearch(e.target.value)}
+            style={{ width: '100%', padding: 10, marginBottom: 10, color: '#fff' }}
+          />
+
           <ul>
-            {announcements.map(a => (
+            {filteredNotices.map(a => (
               <li
                 key={a.id}
                 style={{ padding: 12, borderBottom: '1px solid rgba(255,255,255,.08)' }}
@@ -606,6 +738,88 @@ export default function Admin() {
             </li>
           ))}
         </ul>
+      )}
+
+      {tab === 'apps' && (
+        <>
+          <h3>发布软件版本</h3>
+
+          <input
+            className="glass"
+            placeholder="软件名，例如 Glass Hub"
+            value={appName}
+            onChange={e => setAppName(e.target.value)}
+            style={{ width: '100%', padding: 12, marginTop: 10, color: '#fff' }}
+          />
+
+          <input
+            className="glass"
+            placeholder="版本号，例如 v1.0.0"
+            value={appVersion}
+            onChange={e => setAppVersion(e.target.value)}
+            style={{ width: '100%', padding: 12, marginTop: 10, color: '#fff' }}
+          />
+
+          <input
+            className="glass"
+            placeholder="安装包大小，例如 15 MB"
+            value={appSize}
+            onChange={e => setAppSize(e.target.value)}
+            style={{ width: '100%', padding: 12, marginTop: 10, color: '#fff' }}
+          />
+
+          <textarea
+            className="glass"
+            placeholder="软件描述"
+            value={appDesc}
+            onChange={e => setAppDesc(e.target.value)}
+            style={{ width: '100%', padding: 12, minHeight: 80, marginTop: 10, color: '#fff' }}
+          />
+
+          <textarea
+            className="glass"
+            placeholder="更新日志"
+            value={appChangelog}
+            onChange={e => setAppChangelog(e.target.value)}
+            style={{ width: '100%', padding: 12, minHeight: 80, marginTop: 10, color: '#fff' }}
+          />
+
+          <input
+            className="glass"
+            placeholder="下载地址，例如 /api/download?id=12&download=1"
+            value={appUrl}
+            onChange={e => setAppUrl(e.target.value)}
+            style={{ width: '100%', padding: 12, marginTop: 10, color: '#fff' }}
+          />
+
+          <button
+            className="glass"
+            onClick={publishApp}
+            style={{ marginTop: 12, padding: '10px 24px', cursor: 'pointer' }}
+          >
+            发布软件版本
+          </button>
+
+          {appMsg && <p style={{ marginTop: 10 }}>{appMsg}</p>}
+
+          <h3 style={{ marginTop: 28 }}>已发布软件</h3>
+          <ul>
+            {apps.map(a => (
+              <li key={a.id} style={{ padding: 12, borderBottom: '1px solid rgba(255,255,255,.08)' }}>
+                <div>📱 {a.name} {a.version}</div>
+                <div style={{ opacity: 0.7, fontSize: 13 }}>{a.size}</div>
+                <div style={{ marginTop: 6 }}>{a.description}</div>
+                <button
+                  className="glass"
+                  onClick={() => deleteApp(a.id)}
+                  style={{ marginTop: 8, padding: '4px 10px', color: '#ff7b7b', cursor: 'pointer' }}
+                >
+                  删除
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </div>
   );
