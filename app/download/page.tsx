@@ -43,6 +43,14 @@ type MarsParticle = {
   blockIndex: number;
 };
 
+type LandFlash = {
+  x: number; y: number;
+  color: string;
+  bornAt: number;
+  life: number;
+  size: number;
+};
+
 type BgFirework = {
   startX: number; startY: number;
   targetX: number; targetY: number;
@@ -75,8 +83,9 @@ export default function DownloadPage() {
     started: false,
     bursts: [] as BurstParticle[],
     mars: [] as MarsParticle[],
+    flashes: [] as LandFlash[],
     bgFireworks: [] as BgFirework[],
-    nextBgTime: 0,
+    nextBgTime: Infinity,
     blocks: [] as BlockState[],
   });
 
@@ -132,34 +141,33 @@ export default function DownloadPage() {
 
     const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
 
-    const createBurstParticles = (
+    const createBurst = (
       x: number, y: number, count: number, speed: number, gravity: number
     ) => {
       const color = PALETTE[Math.floor(Math.random() * PALETTE.length)];
-      const particles: BurstParticle[] = [];
+      const arr: BurstParticle[] = [];
       for (let i = 0; i < count; i++) {
         const a = (Math.PI * 2 * i) / count + Math.random() * 0.25;
         const sp = speed * (0.4 + Math.random() * 0.8);
-        particles.push({
+        arr.push({
           x, y,
           vx: Math.cos(a) * sp,
-          vy: Math.sin(a) * sp - 0.5,
+          vy: Math.sin(a) * sp - 0.4,
           alpha: 1,
-          decay: 0.006 + Math.random() * 0.01,
+          decay: 0.008 + Math.random() * 0.012,
           color: Math.random() < 0.35
             ? PALETTE[Math.floor(Math.random() * PALETTE.length)]
             : color,
-          size: 1.5 + Math.random() * 2,
+          size: 1.6 + Math.random() * 1.6,
           gravity,
           trail: [],
         });
       }
-      return particles;
+      return arr;
     };
 
     const spawnBgFirework = () => {
       if (stateRef.current.bgFireworks.length >= 3) return;
-
       const startX = width * (0.1 + Math.random() * 0.8);
       const targetX = startX + (Math.random() - 0.5) * 200;
       const targetY = height * (0.15 + Math.random() * 0.28);
@@ -186,47 +194,61 @@ export default function DownloadPage() {
       const cx = e.clientX;
       const cy = e.clientY;
 
-      // 主烟花爆炸
-      const mainParticles = createBurstParticles(cx, cy, 80, 5, 0.03);
-      stateRef.current.bursts.push(...mainParticles);
+      // 主烟花
+      stateRef.current.bursts.push(...createBurst(cx, cy, 50, 4.2, 0.03));
 
-      // 收集内容块，发射火星
+      // 内容块落点网格
       const blocksEls = contentRef.current?.querySelectorAll('[data-fw]');
       if (blocksEls && blocksEls.length > 0) {
         Array.from(blocksEls).forEach((el, i) => {
           const rect = el.getBoundingClientRect();
           if (rect.width === 0 && rect.height === 0) return;
 
-          const count = 3 + Math.floor(Math.random() * 3);
+          const cols = Math.max(2, Math.min(4, Math.floor(rect.width / 120)));
+          const rows = Math.max(1, Math.min(3, Math.floor(rect.height / 90)));
+          const points: { x: number; y: number }[] = [];
+
+          for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+              const px =
+                rect.left +
+                ((c + 0.5) / cols) * rect.width +
+                (Math.random() - 0.5) * (rect.width / cols) * 0.5;
+              const py =
+                rect.top +
+                ((r + 0.5) / rows) * rect.height +
+                (Math.random() - 0.5) * (rect.height / rows) * 0.5;
+              points.push({ x: px, y: py });
+            }
+          }
+
           stateRef.current.blocks.push({
             el: el as HTMLElement,
-            totalMars: count,
+            totalMars: points.length,
             arrivedMars: 0,
             revealed: false,
           });
 
-          for (let j = 0; j < count; j++) {
-            const tx = rect.left + Math.random() * rect.width;
-            const ty = rect.top + Math.random() * rect.height;
-            const mx = (cx + tx) / 2 + (Math.random() - 0.5) * 140;
-            const my = (cy + ty) / 2 - 70 - Math.random() * 100;
+          points.forEach(pt => {
+            const mx = (cx + pt.x) / 2 + (Math.random() - 0.5) * 100;
+            const my = (cy + pt.y) / 2 - 60 - Math.random() * 80;
 
             stateRef.current.mars.push({
-              sx: cx + (Math.random() - 0.5) * 40,
-              sy: cy + (Math.random() - 0.5) * 40,
+              sx: cx + (Math.random() - 0.5) * 30,
+              sy: cy + (Math.random() - 0.5) * 30,
               cx: mx, cy: my,
-              tx, ty,
+              tx: pt.x, ty: pt.y,
               elapsed: 0,
               duration: 2.0 + Math.random() * 0.8,
               delay: Math.random() * 0.3,
               color: PALETTE[Math.floor(Math.random() * PALETTE.length)],
-              size: 1.8 + Math.random() * 1.8,
+              size: 2,
               trail: [],
               landed: false,
               landedAt: 0,
               blockIndex: i,
             });
-          }
+          });
         });
       }
 
@@ -266,34 +288,33 @@ export default function DownloadPage() {
 
           ctx.globalAlpha = 1;
           ctx.fillStyle = fw.color;
-          ctx.shadowBlur = 12;
-          ctx.shadowColor = fw.color;
           ctx.beginPath();
-          ctx.arc(x, y, 3, 0, Math.PI * 2);
+          ctx.arc(x, y, 2.5, 0, Math.PI * 2);
           ctx.fill();
-          ctx.shadowBlur = 0;
 
-          ctx.globalAlpha = 0.5;
+          ctx.globalAlpha = 0.35;
           ctx.beginPath();
           ctx.moveTo(x, y);
-          ctx.lineTo(x, y + 20);
+          ctx.lineTo(x, y + 18);
           ctx.strokeStyle = fw.color;
-          ctx.lineWidth = 2;
+          ctx.lineWidth = 1.5;
           ctx.stroke();
 
           if (t >= 1) {
             fw.exploded = true;
             fw.explodedAt = now;
-            fw.particles = createBurstParticles(fw.targetX, fw.targetY, 60, 4, 0.03);
+            fw.particles = createBurst(fw.targetX, fw.targetY, 40, 3.6, 0.03);
           }
         } else {
           const age = (now - fw.explodedAt) / 1000;
-          if (age > 3) {
+          if (age > 2.6) {
             stateRef.current.bgFireworks.splice(i, 1);
             continue;
           }
 
           for (const p of fw.particles) {
+            if (p.alpha <= 0) continue;
+
             p.vy += p.gravity;
             p.vx *= 0.985;
             p.vy *= 0.985;
@@ -303,12 +324,12 @@ export default function DownloadPage() {
             if (p.alpha <= 0) continue;
 
             p.trail.push({ x: p.x, y: p.y });
-            if (p.trail.length > 6) p.trail.shift();
+            if (p.trail.length > 5) p.trail.shift();
 
             ctx.globalAlpha = Math.max(0, p.alpha);
             ctx.strokeStyle = p.color;
             ctx.fillStyle = p.color;
-            ctx.lineWidth = p.size;
+            ctx.lineWidth = p.size * 0.9;
             ctx.lineCap = 'round';
 
             if (p.trail.length > 1) {
@@ -321,7 +342,7 @@ export default function DownloadPage() {
             }
 
             ctx.beginPath();
-            ctx.arc(p.x, p.y, p.size * 0.85, 0, Math.PI * 2);
+            ctx.arc(p.x, p.y, p.size * 0.75, 0, Math.PI * 2);
             ctx.fill();
           }
         }
@@ -343,12 +364,12 @@ export default function DownloadPage() {
         }
 
         p.trail.push({ x: p.x, y: p.y });
-        if (p.trail.length > 8) p.trail.shift();
+        if (p.trail.length > 6) p.trail.shift();
 
         ctx.globalAlpha = Math.max(0, p.alpha);
         ctx.strokeStyle = p.color;
         ctx.fillStyle = p.color;
-        ctx.lineWidth = p.size;
+        ctx.lineWidth = p.size * 0.9;
         ctx.lineCap = 'round';
 
         if (p.trail.length > 1) {
@@ -361,11 +382,11 @@ export default function DownloadPage() {
         }
 
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size * 0.85, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, p.size * 0.75, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // 火星飞向内容块
+      // 火星飞行
       for (let i = stateRef.current.mars.length - 1; i >= 0; i--) {
         const m = stateRef.current.mars[i];
 
@@ -396,8 +417,6 @@ export default function DownloadPage() {
           ctx.fillStyle = m.color;
           ctx.lineWidth = m.size;
           ctx.lineCap = 'round';
-          ctx.shadowBlur = 10;
-          ctx.shadowColor = m.color;
 
           if (m.trail.length > 1) {
             ctx.beginPath();
@@ -411,42 +430,63 @@ export default function DownloadPage() {
           ctx.beginPath();
           ctx.arc(x, y, m.size, 0, Math.PI * 2);
           ctx.fill();
-          ctx.shadowBlur = 0;
 
           if (t >= 1) {
             m.landed = true;
             m.landedAt = now;
 
+            stateRef.current.flashes.push({
+              x: m.tx,
+              y: m.ty,
+              color: m.color,
+              bornAt: now,
+              life: 1.2,
+              size: 26,
+            });
+
             const block = stateRef.current.blocks[m.blockIndex];
-            if (block && !block.revealed) {
+            if (block) {
               block.arrivedMars++;
-              if (block.arrivedMars >= block.totalMars) {
+              const progress = block.arrivedMars / block.totalMars;
+              block.el.style.opacity = String(progress);
+              if (progress >= 1 && !block.revealed) {
                 block.revealed = true;
                 block.el.setAttribute('data-revealed', 'true');
+                block.el.style.pointerEvents = 'auto';
               }
             }
-          }
-        } else {
-          const landElapsed = (now - m.landedAt) / 1000;
-          if (landElapsed > 1.2) {
-            stateRef.current.mars.splice(i, 1);
-            continue;
-          }
 
-          const flashAlpha = Math.max(0, 1 - landElapsed / 0.9);
-          ctx.globalAlpha = flashAlpha;
-          const grad = ctx.createRadialGradient(m.tx, m.ty, 0, m.tx, m.ty, 28);
-          grad.addColorStop(0, m.color);
-          grad.addColorStop(1, 'transparent');
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(m.tx, m.ty, 28, 0, Math.PI * 2);
-          ctx.fill();
+            stateRef.current.mars.splice(i, 1);
+          }
         }
       }
 
+      // 落点闪光
+      for (let i = stateRef.current.flashes.length - 1; i >= 0; i--) {
+        const f = stateRef.current.flashes[i];
+        const age = (now - f.bornAt) / 1000;
+        if (age > f.life) {
+          stateRef.current.flashes.splice(i, 1);
+          continue;
+        }
+
+        const p = age / f.life;
+        const r = f.size * (0.4 + p * 0.8);
+        const alpha = 1 - p;
+
+        ctx.globalAlpha = alpha * 0.9;
+        ctx.fillStyle = f.color;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, r * 0.4, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.globalAlpha = alpha * 0.35;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       ctx.globalAlpha = 1;
-      ctx.shadowBlur = 0;
       ctx.globalCompositeOperation = 'source-over';
       raf = requestAnimationFrame(loop);
     };
@@ -507,7 +547,7 @@ export default function DownloadPage() {
         [data-fw] {
           opacity: 0;
           pointer-events: none;
-          transition: opacity 0.9s ease, filter 0.6s ease;
+          transition: opacity 0.35s ease;
         }
         [data-fw][data-revealed="true"] {
           opacity: 1;
@@ -560,7 +600,7 @@ export default function DownloadPage() {
             🎆 点击屏幕任意位置
           </div>
           <div style={{ opacity: 0.82, color: '#DCE5FF', textAlign: 'center', padding: '0 20px' }}>
-            烟花炸开，火星飞向各个位置，点亮下载页内容
+            烟花炸开，火星逐点飞到各处，点亮下载页内容
           </div>
         </div>
 
