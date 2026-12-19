@@ -30,16 +30,15 @@ export const onRequestGet = async ({ env, request }) => {
 
 export const onRequestPost = async ({ env, request }) => {
   try {
-    const { title, content, cover, images, book_id, password, sort_order } = await request.json();
-    if (!title || !content) return Response.json({ error: '标题和正文不能为空' }, { status: 400 });
+    const { title, content, cover, images, book_id, password, sort_order } =
+      await request.json();
 
-    const exist = await env.DB.prepare(
-      'SELECT id FROM posts WHERE title = ? AND content = ?'
-    )
-      .bind(title, content)
-      .first();
-
-    if (exist) return Response.json({ error: '请勿重复发布相同文章' }, { status: 400 });
+    if (!title || !content) {
+      return Response.json(
+        { error: '标题和正文不能为空' },
+        { status: 400 }
+      );
+    }
 
     const imageJson = images ? JSON.stringify(images) : null;
 
@@ -57,6 +56,27 @@ export const onRequestPost = async ({ env, request }) => {
       )
       .run();
 
+    return Response.json({ ok: true });
+  } catch (e: any) {
+    return Response.json({ error: e.message }, { status: 500 });
+  }
+};
+
+export const onRequestDelete = async ({ env, request }) => {
+  try {
+    const urlObj = new URL(request.url);
+    let id = urlObj.searchParams.get('id');
+
+    if (!id) {
+      const body = await request.json().catch(() => ({}));
+      id = body.id;
+    }
+
+    if (!id) {
+      return Response.json({ error: '缺少文章 ID' }, { status: 400 });
+    }
+
+    await env.DB.prepare('DELETE FROM posts WHERE id = ?').bind(id).run();
     return Response.json({ ok: true });
   } catch (e: any) {
     return Response.json({ error: e.message }, { status: 500 });
