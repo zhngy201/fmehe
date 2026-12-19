@@ -1040,14 +1040,14 @@ export default function DownloadPage() {
 
           <div data-fw style={{ textAlign: 'center', padding: '40px 0 20px' }}>
             <div className="glass" style={{ display: 'inline-block', padding: '8px 18px', borderRadius: 999, color: '#FFE8A3' }}>
-              {isNewYearDay ? '🎊 元旦快乐 · 新年新起点' : '🎆 公历跨年倒计时'}
+              {isNewYearDay ? '🎊 元旦快乐 · 新年新起点' : '🎆 公历2027跨年倒计时'}
             </div>
             <h1 className="ny-title">
               {celebrating ? '🎊 新年快乐 · Happy New Year' : '软件下载 · 跨年夜'}
             </h1>
             <p style={{ opacity: 0.84, color: '#D9E3FF', marginTop: 10 }}>
               {isNewYearDay
-                ? '新的一年，新的资源，新的开始'
+                ? '新的一年，新的愿望，新的开始'
                 : '烟花盛放的美，跨年的约定'}
             </p>
           </div>
