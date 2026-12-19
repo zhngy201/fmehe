@@ -19,7 +19,8 @@ export default function Login() {
       const data = await res.json();
       localStorage.setItem('token', data.token);
       localStorage.setItem('username', data.username);
-      router.push('/admin');
+      localStorage.setItem('role', data.role);
+      router.push(data.role === 'admin' ? '/admin' : '/');
     } else {
       setMsg('❌ 账号或密码错误，请重试');
     }
