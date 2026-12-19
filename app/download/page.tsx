@@ -29,11 +29,11 @@ const LUCKY_SIGNS = [
 
 const BLESS_TEXTS = ['新年快乐', '万事如意', '心想事成', '大吉大利', '阖家幸福'];
 
-const MAX_TEXT_POINTS = 1200;
-const FLY_END = 1.05;
-const CROSS_END = 1.55;
-const STABLE_END = 5.0;
-const FADE_END = 6.4;
+const MAX_TEXT_POINTS = 700;
+const FLY_END = 1.0;
+const CROSS_END = 1.45;
+const STABLE_END = 4.8;
+const FADE_END = 6.2;
 
 type Kind = 'peony' | 'chrysanthemum' | 'willow' | 'ring';
 
@@ -120,30 +120,43 @@ type FadeParticle = {
   color: string;
 };
 
+type SparkOnText = {
+  x: number; y: number;
+  vx: number; vy: number;
+  size: number;
+  color: string;
+  phase: number;
+  baseX: number;
+  baseY: number;
+};
+
 type TextFirework = {
   particles: TextParticle[];
   starDusts: StarDust[];
   fadeParticles: FadeParticle[];
+  sparks: SparkOnText[];
   fadeInit: boolean;
   lastAmbientAt: number;
   bornAt: number;
   text: string;
+  centerX: number;
   centerY: number;
 };
 
 const textPointCache = new Map<string, { x: number; y: number }[]>();
 const textImageCache = new Map<string, { sharp: HTMLCanvasElement; glow: HTMLCanvasElement }>();
 
-function getTextImages(text: string, w: number, h: number, centerY: number) {
-  const key = `${text}|${w}|${h}|${Math.round(centerY)}`;
+function getTextImages(
+  text: string, w: number, h: number, cx: number, cy: number
+) {
+  const key = `${text}|${w}|${h}|${Math.round(cx)}|${Math.round(cy)}`;
   const cached = textImageCache.get(key);
   if (cached) return cached;
 
-  const maxWidth = Math.min(w * 0.86, 900);
-  const fontSize = Math.min(maxWidth / text.length, 140);
+  const maxWidth = Math.min(w * 0.7, 760);
+  const fontSize = Math.min(maxWidth / text.length, 128);
   const fontStr = `900 ${fontSize}px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif`;
 
-  // sharp：金色渐变 + 白芯
   const sharp = document.createElement('canvas');
   sharp.width = w;
   sharp.height = h;
@@ -153,22 +166,18 @@ function getTextImages(text: string, w: number, h: number, centerY: number) {
   sctx.textAlign = 'center';
   sctx.textBaseline = 'middle';
 
-  const grad = sctx.createLinearGradient(0, centerY - fontSize * 0.55, 0, centerY + fontSize * 0.55);
-  grad.addColorStop(0, '#FFF8DC');
-  grad.addColorStop(0.5, '#FFD700');
-  grad.addColorStop(1, '#FFA500');
+  const grad = sctx.createLinearGradient(
+    cx - fontSize * text.length * 0.5, cy,
+    cx + fontSize * text.length * 0.5, cy
+  );
+  grad.addColorStop(0, '#FFE8A3');
+  grad.addColorStop(0.35, '#FFD700');
+  grad.addColorStop(0.65, '#FF7AB8');
+  grad.addColorStop(1, '#B77CFF');
 
   sctx.fillStyle = grad;
-  sctx.fillText(text, w / 2, centerY);
+  sctx.fillText(text, cx, cy);
 
-  sctx.shadowColor = '#FFF8DC';
-  sctx.shadowBlur = fontSize * 0.06;
-  sctx.fillStyle = '#FFFFFF';
-  sctx.globalAlpha = 0.7;
-  sctx.fillText(text, w / 2, centerY);
-  sctx.globalAlpha = 1;
-
-  // glow：大模糊光晕
   const glow = document.createElement('canvas');
   glow.width = w;
   glow.height = h;
@@ -178,24 +187,25 @@ function getTextImages(text: string, w: number, h: number, centerY: number) {
   gctx.textAlign = 'center';
   gctx.textBaseline = 'middle';
   gctx.shadowColor = '#FFB700';
-  gctx.shadowBlur = fontSize * 0.5;
+  gctx.shadowBlur = fontSize * 0.55;
   gctx.fillStyle = '#FFD700';
-  gctx.fillText(text, w / 2, centerY);
-  gctx.fillText(text, w / 2, centerY);
-  gctx.fillText(text, w / 2, centerY);
+  gctx.fillText(text, cx, cy);
+  gctx.fillText(text, cx, cy);
 
   const result = { sharp, glow };
   textImageCache.set(key, result);
   return result;
 }
 
-function getTextPoints(text: string, w: number, h: number, centerY: number) {
-  const key = `${text}|${w}|${h}|${Math.round(centerY)}`;
+function getTextPoints(
+  text: string, w: number, h: number, cx: number, cy: number
+) {
+  const key = `${text}|${w}|${h}|${Math.round(cx)}|${Math.round(cy)}`;
   const cached = textPointCache.get(key);
   if (cached) return cached;
 
-  const maxWidth = Math.min(w * 0.86, 900);
-  const fontSize = Math.min(maxWidth / text.length, 140);
+  const maxWidth = Math.min(w * 0.7, 760);
+  const fontSize = Math.min(maxWidth / text.length, 128);
 
   const off = document.createElement('canvas');
   off.width = w;
@@ -207,15 +217,15 @@ function getTextPoints(text: string, w: number, h: number, centerY: number) {
   octx.font = `900 ${fontSize}px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif`;
   octx.textAlign = 'center';
   octx.textBaseline = 'middle';
-  octx.fillText(text, w / 2, centerY);
+  octx.fillText(text, cx, cy);
 
   const img = octx.getImageData(0, 0, w, h).data;
-  const step = 2;
+  const step = 3;
   const raw: { x: number; y: number }[] = [];
 
   for (let y = 0; y < h; y += step) {
     for (let x = 0; x < w; x += step) {
-      if (img[(y * w + x) * 4 + 3] > 100) raw.push({ x, y });
+      if (img[(y * w + x) * 4 + 3] > 90) raw.push({ x, y });
     }
   }
 
@@ -259,7 +269,7 @@ export default function DownloadPage() {
     blocks: [] as BlockState[],
     bgLimit: 2,
     dense: false,
-    spawnText: null as ((cx: number, cy: number, text: string) => void) | null,
+    spawnText: null as ((text: string) => void) | null,
   });
 
   useEffect(() => {
@@ -286,13 +296,12 @@ export default function DownloadPage() {
         setTimeout(() => setEggBanner(''), 9000);
       }
 
-      // 元旦当天：周期性祝福烟花
       jan1TimerRef.current = window.setInterval(() => {
         const spawn = stateRef.current.spawnText;
         if (!spawn) return;
         if (stateRef.current.textFireworks.length > 0) return;
         const text = BLESS_TEXTS[Math.floor(Math.random() * BLESS_TEXTS.length)];
-        spawn(window.innerWidth / 2, Math.max(140, window.innerHeight * 0.28), text);
+        spawn(text);
       }, 14000);
     }
 
@@ -305,9 +314,7 @@ export default function DownloadPage() {
   }, []);
 
   const triggerBless = (text: string) => {
-    const spawn = stateRef.current.spawnText;
-    if (!spawn) return;
-    spawn(window.innerWidth / 2, Math.max(140, window.innerHeight * 0.28), text);
+    stateRef.current.spawnText?.(text);
   };
 
   const triggerNewYearEgg = () => {
@@ -595,52 +602,76 @@ export default function DownloadPage() {
       }, 2100);
     };
 
-    const spawnText = (cx: number, cy: number, text: string) => {
-      const centerY = Math.max(140, height * 0.28);
-      const points = getTextPoints(text, width, height, centerY);
+    const spawnText = (text: string) => {
+      // 位置随机：屏幕上半部分，避免遮挡卡片
+      const centerX = width * (0.32 + Math.random() * 0.36);
+      const centerY = height * (0.16 + Math.random() * 0.16);
+
+      const points = getTextPoints(text, width, height, centerX, centerY);
       if (points.length === 0) return;
 
+      // 文字周围 3 发牡丹烟花配合
       const sideOffsets: [number, number][] = [
-        [-width * 0.3, -height * 0.02],
-        [width * 0.3, -height * 0.02],
-        [0, -height * 0.14],
+        [-width * 0.26, -height * 0.02],
+        [width * 0.26, -height * 0.02],
+        [0, -height * 0.12],
       ];
       sideOffsets.forEach(([ox, oy]) => {
-        const sx = Math.max(20, Math.min(width - 20, width / 2 + ox));
+        const sx = Math.max(20, Math.min(width - 20, centerX + ox));
         const tx = sx + (Math.random() - 0.5) * 80;
         const ty = Math.max(70, centerY + oy);
         pushBgFirework(sx, height + 10, tx, ty, 0.85 + Math.random() * 0.15, 'peony');
       });
 
       const particles: TextParticle[] = points.map(pt => ({
-        sx: cx + (Math.random() - 0.5) * 26,
-        sy: cy + (Math.random() - 0.5) * 26,
+        sx: pt.x + (Math.random() - 0.5) * 90,
+        sy: pt.y + (Math.random() - 0.5) * 90,
         tx: pt.x,
         ty: pt.y,
         elapsed: 0,
         duration: 0.85 + Math.random() * 0.25,
-        delay: Math.random() * 0.2,
-        color: Math.random() < 0.8
-          ? '#FFE8A3'
-          : PALETTE[Math.floor(Math.random() * PALETTE.length)],
-        size: 1.5 + Math.random() * 0.7,
+        delay: Math.random() * 0.25,
+        color: PALETTE[Math.floor(Math.random() * PALETTE.length)],
+        size: 1.4 + Math.random() * 1.1,
       }));
+
+      // 文字表面随机火星
+      const sparkCount = 140;
+      const sparks: SparkOnText[] = [];
+      for (let i = 0; i < sparkCount; i++) {
+        const p = points[Math.floor(Math.random() * points.length)];
+        sparks.push({
+          x: p.x,
+          y: p.y,
+          baseX: p.x,
+          baseY: p.y,
+          vx: (Math.random() - 0.5) * 14,
+          vy: -6 - Math.random() * 16,
+          size: 1.2 + Math.random() * 1.8,
+          color: Math.random() < 0.6
+            ? '#FFE8A3'
+            : PALETTE[Math.floor(Math.random() * PALETTE.length)],
+          phase: Math.random() * Math.PI * 2,
+        });
+      }
 
       stateRef.current.textFireworks.length = 0;
       stateRef.current.textFireworks.push({
         particles,
         starDusts: [],
         fadeParticles: [],
+        sparks,
         fadeInit: false,
         lastAmbientAt: 0,
         bornAt: performance.now(),
         text,
+        centerX,
         centerY,
       });
 
       stateRef.current.flashes.push({
-        x: cx,
-        y: cy,
+        x: centerX,
+        y: centerY,
         color: '#FFFFFF',
         bornAt: performance.now(),
         life: 0.6,
@@ -897,7 +928,7 @@ export default function DownloadPage() {
         }
       }
 
-      // 文字烟花：粒子飞行 → 交叉 → 呼吸光晕文字 + 星尘 → 淡出飘散
+      // 文字烟花
       for (let i = stateRef.current.textFireworks.length - 1; i >= 0; i--) {
         const tf = stateRef.current.textFireworks[i];
         const age = (now - tf.bornAt) / 1000;
@@ -918,7 +949,7 @@ export default function DownloadPage() {
             ? Math.max(0, 1 - (age - STABLE_END) / (FADE_END - STABLE_END))
             : 1;
 
-        // 粒子：飞行阶段 + 交叉前段
+        // 粒子飞行
         const particleAlpha = 1 - crossT;
         if (particleAlpha > 0.01) {
           for (const p of tf.particles) {
@@ -938,22 +969,36 @@ export default function DownloadPage() {
           }
         }
 
-        // 文字图像：交叉后开始，带柔和呼吸
+        // 文字图像：低透明彩色底 + 呼吸光晕
         if (age > FLY_END) {
-          const images = getTextImages(tf.text, width, height, tf.centerY);
+          const images = getTextImages(tf.text, width, height, tf.centerX, tf.centerY);
           if (images) {
-            const breath = 0.68 + 0.22 * Math.sin((now - tf.bornAt) / 340);
+            const breath = 0.55 + 0.18 * Math.sin((now - tf.bornAt) / 420);
             const vis = Math.min(crossT, fadeOutT);
 
             ctx.globalAlpha = breath * vis;
             ctx.drawImage(images.glow, 0, 0);
 
-            ctx.globalAlpha = vis;
+            ctx.globalAlpha = 0.6 * vis;
             ctx.drawImage(images.sharp, 0, 0);
           }
         }
 
-        // 星尘：从文字表面缓缓飘起
+        // 字面随机火星（去电灯泡感）
+        if (age > FLY_END) {
+          const vis = Math.min(crossT, fadeOutT);
+          for (const s of tf.sparks) {
+            const wobble = Math.sin(now / 500 + s.phase) * 6;
+            const x = s.baseX + wobble;
+            const y = s.baseY + Math.cos(now / 600 + s.phase) * 4;
+
+            ctx.globalAlpha = vis * (0.5 + 0.5 * Math.random());
+            ctx.fillStyle = s.color;
+            ctx.fillRect(x - s.size, y - s.size, s.size * 2, s.size * 2);
+          }
+        }
+
+        // 星尘
         if (age > CROSS_END && age < STABLE_END) {
           if (now - tf.lastAmbientAt > 260) {
             tf.lastAmbientAt = now;
@@ -994,7 +1039,7 @@ export default function DownloadPage() {
           ctx.fillRect(x - sd.size, y - sd.size, sd.size * 2, sd.size * 2);
         }
 
-        // 淡出阶段：从文字点向上飘散
+        // 淡出飘散
         if (age > STABLE_END) {
           if (!tf.fadeInit) {
             tf.fadeInit = true;
