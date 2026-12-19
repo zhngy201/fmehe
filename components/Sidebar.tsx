@@ -8,9 +8,11 @@ export default function Sidebar() {
   const pathname = usePathname();
   const ref = useRef<HTMLElement>(null);
   const [role, setRole] = useState('');
+  const [loggedIn, setLoggedIn] = useState(false);
 
   useEffect(() => {
     setRole(localStorage.getItem('role') || '');
+    setLoggedIn(!!localStorage.getItem('token'));
   }, [pathname]);
 
   const navItems = [
@@ -18,9 +20,7 @@ export default function Sidebar() {
     { icon: '📦', label: '资源', href: '/#resources' },
     { icon: '⬆️', label: '上传', href: '/#upload' },
     { icon: '🎆', label: '跨年下载', href: '/download' },
-    ...(role === 'admin'
-      ? [{ icon: '📝', label: '发文章', href: '/admin' }]
-      : []),
+    ...(loggedIn ? [{ icon: '📝', label: '发文章', href: '/admin' }] : []),
     { icon: '📝', label: '注册', href: '/register' },
     { icon: '🔐', label: '登录', href: '/login' },
   ];
