@@ -14,6 +14,7 @@ export default function DownloadPage() {
   });
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const enteredRef = useRef(false);
+  const particlesRef = useRef(0);
 
   useEffect(() => {
     enteredRef.current = entered;
@@ -41,7 +42,7 @@ export default function DownloadPage() {
       if (diff <= 0) {
         setCelebrating(true);
         setCountdown({ days: 0, hours: 0, minutes: 0, seconds: 0 });
-        if (now - target.getTime() > 60 * 1000) target = getTarget();
+        if (now - target.getTime() > 60000) target = getTarget();
         return;
       }
 
@@ -59,7 +60,6 @@ export default function DownloadPage() {
     return () => clearInterval(timer);
   }, []);
 
-  // 盛放烟花
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -84,103 +84,101 @@ export default function DownloadPage() {
     resize();
     window.addEventListener('resize', resize);
 
-    type Particle = {
+    type P = {
       x: number; y: number; px: number; py: number;
       vx: number; vy: number; alpha: number; decay: number;
       color: string; size: number; gravity: number; friction: number;
     };
 
-    type Rocket = {
+    type R = {
       x: number; y: number; tx: number; ty: number;
       vx: number; vy: number; color: string;
       trail: { x: number; y: number }[];
     };
 
-    type Flash = {
-      x: number; y: number; radius: number; alpha: number;
-    };
+    type F = { x: number; y: number; radius: number; alpha: number };
 
     const palette = [
       '#FFD700', '#FF5E7E', '#FFB7C5', '#7CE0FF',
       '#B48CFF', '#FFF2A6', '#FF9F43', '#5CFFC8',
     ];
 
-    let particles: Particle[] = [];
-    let rockets: Rocket[] = [];
-    let flashes: Flash[] = [];
-    let rafId = 0;
+    let particles: P[] = [];
+    let rockets: R[] = [];
+    let flashes: F[] = [];
+    let raf = 0;
     let stopped = false;
     let lastAuto = 0;
 
-    const explode = (x: number, y: number, baseColor?: string) => {
-      const mainColor = baseColor || palette[Math.floor(Math.random() * palette.length)];
-      const count = 90 + Math.floor(Math.random() * 40);
+    const explode = (x: number, y: number, base?: string) => {
+      const main = base || palette[Math.floor(Math.random() * palette.length)];
+      const count = 95 + Math.floor(Math.random() * 40);
 
       flashes.push({ x, y, radius: 18, alpha: 1 });
 
       for (let i = 0; i < count; i++) {
-        const angle = (Math.PI * 2 * i) / count + Math.random() * 0.18;
-        const speed = 1.4 + Math.random() * 5.6;
-        const color = Math.random() < 0.42
-          ? palette[Math.floor(Math.random() * palette.length)]
-          : mainColor;
-
+        const a = (Math.PI * 2 * i) / count + Math.random() * 0.2;
+        const sp = 1.5 + Math.random() * 5.8;
         particles.push({
           x, y, px: x, py: y,
-          vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed,
+          vx: Math.cos(a) * sp,
+          vy: Math.sin(a) * sp - 1.2,
           alpha: 1,
-          decay: 0.011 + Math.random() * 0.016,
-          color,
-          size: 1.3 + Math.random() * 2.3,
-          gravity: 0.032,
-          friction: 0.986,
+          decay: 0.009 + Math.random() * 0.014,
+          color: Math.random() < 0.42 ? palette[Math.floor(Math.random() * palette.length)] : main,
+          size: 1.3 + Math.random() * 2.4,
+          gravity: 0.045,
+          friction: 0.988,
         });
       }
 
-      for (let i = 0; i < 16; i++) {
+      for (let i = 0; i < 18; i++) {
         const a = Math.random() * Math.PI * 2;
-        const s = Math.random() * 2.2;
+        const s = Math.random() * 2.4;
         particles.push({
           x, y, px: x, py: y,
-          vx: Math.cos(a) * s, vy: Math.sin(a) * s,
-          alpha: 1, decay: 0.035, color: '#FFFFFF',
-          size: 2, gravity: 0.015, friction: 0.95,
+          vx: Math.cos(a) * s,
+          vy: Math.sin(a) * s,
+          alpha: 1,
+          decay: 0.032,
+          color: '#FFFFFF',
+          size: 2,
+          gravity: 0.02,
+          friction: 0.95,
         });
       }
     };
 
-    const launch = (targetX?: number, targetY?: number) => {
-      const startX = targetX !== undefined
-        ? targetX + (Math.random() - 0.5) * 40
-        : width * (0.12 + Math.random() * 0.76);
-
-      const startY = height + 12;
-      const tx = targetX !== undefined ? targetX : startX + (Math.random() - 0.5) * 180;
-      const ty = targetY !== undefined ? targetY : height * (0.12 + Math.random() * 0.34);
+    const launch = (tx?: number, ty?: number) => {
+      const sx = tx !== undefined ? tx + (Math.random() - 0.5) * 40 : width * (0.12 + Math.random() * 0.76);
+      const sy = height + 12;
+      const targetX = tx !== undefined ? tx : sx + (Math.random() - 0.5) * 180;
+      const targetY = ty !== undefined ? ty : height * (0.12 + Math.random() * 0.34);
 
       rockets.push({
-        x: startX, y: startY, tx, ty,
-        vx: (tx - startX) / 48,
-        vy: (ty - startY) / 48,
+        x: sx, y: sy, tx: targetX, ty: targetY,
+        vx: (targetX - sx) / 48,
+        vy: (targetY - sy) / 48,
         color: palette[Math.floor(Math.random() * palette.length)],
         trail: [],
       });
     };
 
-    const onPointerDown = (e: PointerEvent) => {
-      // 点击即炸开一朵
+    const onDown = (e: PointerEvent) => {
       explode(e.clientX, e.clientY);
-      if (Math.random() < 0.6) {
+      if (Math.random() < 0.55) {
         setTimeout(() => launch(e.clientX, Math.max(70, e.clientY - 120)), 100);
       }
-      // 首次点击进入页面
+
       if (!enteredRef.current) {
-        setTimeout(() => setEntered(true), 420);
+        // 等烟花四散下落差不多完成，再让内容归位出现
+        setTimeout(() => {
+          setEntered(true);
+        }, 1250);
       }
     };
 
-    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointerdown', onDown);
 
     const t1 = setTimeout(() => launch(), 350);
     const t2 = setTimeout(() => launch(), 1000);
@@ -195,7 +193,7 @@ export default function DownloadPage() {
       if (now - lastAuto > gap + Math.random() * 800) {
         lastAuto = now;
         if (rockets.length < 4) {
-          if (Math.random() < 0.82) launch();
+          if (Math.random() < 0.8) launch();
           else explode(width * (0.2 + Math.random() * 0.6), height * (0.16 + Math.random() * 0.32));
         }
       }
@@ -256,7 +254,7 @@ export default function DownloadPage() {
         p.y += p.vy;
         p.alpha -= p.decay;
 
-        if (p.alpha <= 0 || p.y > height + 50) {
+        if (p.alpha <= 0 || p.y > height + 60) {
           particles.splice(i, 1);
           continue;
         }
@@ -271,22 +269,23 @@ export default function DownloadPage() {
         ctx.stroke();
       }
 
-      if (particles.length > 2000) particles = particles.slice(particles.length - 1700);
+      if (particles.length > 2200) particles = particles.slice(particles.length - 1800);
+      particlesRef.current = particles.length;
 
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
-      rafId = requestAnimationFrame(loop);
+      raf = requestAnimationFrame(loop);
     };
 
-    rafId = requestAnimationFrame(loop);
+    raf = requestAnimationFrame(loop);
 
     return () => {
       stopped = true;
-      cancelAnimationFrame(rafId);
+      cancelAnimationFrame(raf);
       clearTimeout(t1);
       clearTimeout(t2);
       window.removeEventListener('resize', resize);
-      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointerdown', onDown);
     };
   }, [celebrating]);
 
@@ -343,8 +342,8 @@ export default function DownloadPage() {
           position: relative; z-index: 5;
           max-width: 1000px; margin: 0 auto; padding: 26px 20px 90px;
           opacity: ${entered ? 1 : 0};
-          transform: ${entered ? 'translateY(0)' : 'translateY(24px)'};
-          transition: opacity .9s ease, transform .9s ease;
+          transform: ${entered ? 'translateY(0)' : 'translateY(26px) scale(.98)'};
+          transition: opacity 1s ease, transform 1s cubic-bezier(.22,1,.36,1);
           pointer-events: ${entered ? 'auto' : 'none'};
         }
         .ny-hint {
@@ -355,7 +354,7 @@ export default function DownloadPage() {
           pointer-events: none;
         }
         .ny-title {
-          font-size: clamp(2.4rem, 6.4vw, 4rem);
+          font-size: clamp(2rem, 6.4vw, 4rem);
           line-height: 1.15; margin-top: 18px;
           background: linear-gradient(100deg, #FFE8A3, #FFB7C5, #7CC4FF, #FFD700);
           background-size: 300% 100%;
@@ -389,6 +388,10 @@ export default function DownloadPage() {
           0% { background-position: 0% 50%; }
           100% { background-position: 260% 50%; }
         }
+        @media (max-width: 640px) {
+          .ny-content { padding: 18px 14px 90px; }
+          .ny-card { padding: 20px; }
+        }
       `}</style>
 
       <div className="ny-root">
@@ -399,11 +402,11 @@ export default function DownloadPage() {
 
         {!entered && (
           <div className="ny-hint">
-            <div style={{ fontSize: '1.4rem', color: '#FFE8A3', fontWeight: 800 }}>
+            <div style={{ fontSize: '1.4rem', color: '#FFE8A3', fontWeight: 800, textAlign: 'center', padding: '0 20px' }}>
               🎆 点击屏幕任意位置
             </div>
-            <div style={{ opacity: 0.82, color: '#DCE5FF' }}>
-              烟花炸开后，进入跨年下载页
+            <div style={{ opacity: 0.82, color: '#DCE5FF', textAlign: 'center', padding: '0 20px' }}>
+              烟花炸开、四散落下后，下载页自动归位出现
             </div>
           </div>
         )}
@@ -413,6 +416,7 @@ export default function DownloadPage() {
             <div style={{ fontWeight: 800, letterSpacing: 1, color: '#EAF2FF' }}>
               ✨ Glass Hub · 跨年夜
             </div>
+
             <div style={{ display: 'flex', gap: 10 }}>
               <Link href="/" className="glass" style={{ padding: '8px 16px', borderRadius: 999, color: '#E8ECFF' }}>
                 🏠 首页
@@ -423,7 +427,7 @@ export default function DownloadPage() {
             </div>
           </div>
 
-          <div style={{ textAlign: 'center', padding: '46px 0 22px' }}>
+          <div style={{ textAlign: 'center', padding: '40px 0 20px' }}>
             <div className="glass" style={{ display: 'inline-block', padding: '8px 18px', borderRadius: 999, color: '#FFE8A3' }}>
               🎆 公历跨年倒计时
             </div>
@@ -431,21 +435,29 @@ export default function DownloadPage() {
             <h1 className="ny-title">软件下载 · 跨年夜</h1>
 
             <p style={{ opacity: .84, color: '#D9E3FF', marginTop: 10 }}>
-              烟花盛放的瞬间，下载按钮为你亮起
+              烟花盛放的瞬间，下载按钮自动归位
             </p>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(72px, 1fr))', gap: 12, maxWidth: 600, margin: '26px auto 0' }}>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(4, minmax(64px, 1fr))',
+                gap: 10,
+                maxWidth: 560,
+                margin: '24px auto 0',
+              }}
+            >
               {[
                 ['DAYS 天', countdown.days],
                 ['HOURS 时', countdown.hours],
                 ['MINS 分', countdown.minutes],
                 ['SECS 秒', countdown.seconds],
               ].map(([label, val]) => (
-                <div key={label as string} className="glass" style={{ padding: '16px 8px', borderRadius: 20 }}>
-                  <div style={{ fontSize: '1.8rem', fontWeight: 800, color: '#FFE8A3', fontVariantNumeric: 'tabular-nums' }}>
+                <div key={label as string} className="glass" style={{ padding: '14px 6px', borderRadius: 18 }}>
+                  <div style={{ fontSize: '1.7rem', fontWeight: 800, color: '#FFE8A3', fontVariantNumeric: 'tabular-nums' }}>
                     {pad(Number(val))}
                   </div>
-                  <div style={{ fontSize: '.72rem', opacity: .7, marginTop: 4, letterSpacing: 1 }}>{label}</div>
+                  <div style={{ fontSize: '.7rem', opacity: .7, marginTop: 4, letterSpacing: 1 }}>{label}</div>
                 </div>
               ))}
             </div>
@@ -461,13 +473,16 @@ export default function DownloadPage() {
             {latest ? (
               <>
                 <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                  <h2 style={{ fontSize: '1.6rem', margin: 0, color: '#F3F6FF' }}>📱 {latest.name}</h2>
+                  <h2 style={{ fontSize: '1.5rem', margin: 0, color: '#F3F6FF' }}>📱 {latest.name}</h2>
                   <span className="glass" style={{ padding: '4px 12px', borderRadius: 999, color: '#7CC4FF', fontSize: '.84rem' }}>{latest.version}</span>
                 </div>
+
                 <p style={{ marginTop: 12, color: '#DCE5FF', opacity: .86 }}>{latest.description || 'Glass Hub 安卓客户端'}</p>
+
                 <div style={{ marginTop: 22, display: 'inline-flex', gap: 12, flexWrap: 'wrap', justifyContent: 'center' }}>
                   <a href={latest.download_url} className="ny-gold-btn">⬇️ 立即下载 APK</a>
                 </div>
+
                 {latest.changelog && (
                   <div style={{ marginTop: 20, padding: 16, borderRadius: 16, background: 'rgba(255,255,255,.06)', border: '1px solid rgba(255,255,255,.12)', whiteSpace: 'pre-wrap', color: '#E6ECFF', textAlign: 'left' }}>
                     <strong style={{ color: '#FFE8A3' }}>🎉 更新日志</strong>
