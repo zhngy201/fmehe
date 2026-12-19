@@ -38,7 +38,9 @@ type MarsParticle = {
   color: string;
   size: number;
   trail: { x: number; y: number }[];
-  targetEl: HTMLElement;
+  targetEl: HTMLElement | null;
+  isMain: boolean;
+  blockIndex: number;
 };
 
 type Flash = {
@@ -60,6 +62,11 @@ type BgFirework = {
   particles: BurstParticle[];
 };
 
+type BlockState = {
+  el: HTMLElement;
+  mainLanded: boolean;
+};
+
 export default function DownloadPage() {
   const [apps, setApps] = useState<AppItem[]>([]);
   const [clicked, setClicked] = useState(false);
@@ -77,6 +84,7 @@ export default function DownloadPage() {
     flashes: [] as Flash[],
     bgFireworks: [] as BgFirework[],
     nextBgTime: Infinity,
+    blocks: [] as BlockState[],
   });
 
   useEffect(() => {
@@ -212,58 +220,94 @@ export default function DownloadPage() {
       stateRef.current.started = true;
       setClicked(true);
 
-      // 用 canvas 自身坐标校准点击位置
       const canvasRect = canvas.getBoundingClientRect();
       const cx = e.clientX - canvasRect.left;
       const cy = e.clientY - canvasRect.top;
 
-      // 点击位置闪光，明确起点
+      // 起点白闪
       stateRef.current.flashes.push({
-        x: cx,
-        y: cy,
+        x: cx, y: cy,
         color: '#FFFFFF',
         bornAt: performance.now(),
         life: 0.55,
         size: 90,
       });
 
-      // 主烟花（严格从点击点爆发）
-      stateRef.current.bursts.push(...createBurst(cx, cy, 50, 4.2, 0.03));
+      // 主烟花
+      stateRef.current.bursts.push(...createBurst(cx, cy, 38, 4.2, 0.03));
 
       const els = Array.from(
         contentRef.current?.querySelectorAll('[data-fw]') || []
       ) as HTMLElement[];
       const n = Math.max(1, els.length);
 
+      stateRef.current.blocks = els.map(el => ({
+        el,
+        mainLanded: false,
+      }));
+
       els.forEach((el, i) => {
         const baseAngle = (Math.PI * 2 * i) / n;
-        const angle = baseAngle + (Math.random() - 0.5) * 0.15;
-        const dist = 60 + Math.random() * 80;
+        const angle = baseAngle + (Math.random() - 0.5) * 0.12;
+        const dist = 100 + Math.random() * 90;
 
         let lx = cx + Math.cos(angle) * dist;
         let ly = cy + Math.sin(angle) * dist;
         lx = Math.max(30, Math.min(width - 30, lx));
         ly = Math.max(40, Math.min(height - 40, ly));
 
-        const mx = (cx + lx) / 2 + (Math.random() - 0.5) * 20;
-        const my = (cy + ly) / 2 - 10 - Math.random() * 15;
+        const mx = (cx + lx) / 2 + (Math.random() - 0.5) * 24;
+        const my = (cy + ly) / 2 - 16 - Math.random() * 20;
 
+        // 主火星
         stateRef.current.mars.push({
-          sx: cx,
-          sy: cy,
+          sx: cx + (Math.random() - 0.5) * 10,
+          sy: cy + (Math.random() - 0.5) * 10,
           cx: mx, cy: my,
           tx: lx, ty: ly,
           elapsed: 0,
-          duration: 0.9 + Math.random() * 0.3,
+          duration: 1.1 + Math.random() * 0.3,
           delay: i * 0.04,
           color: PALETTE[Math.floor(Math.random() * PALETTE.length)],
-          size: 4,
+          size: 5,
           trail: [],
           targetEl: el,
+          isMain: true,
+          blockIndex: i,
         });
+
+        // 伴随火星（只闪光，不触发内容）
+        const companionCount = 2;
+        for (let c = 0; c < companionCount; c++) {
+          const ca = angle + (Math.random() - 0.5) * 0.5;
+          const cd = dist * (0.7 + Math.random() * 0.5);
+          let clx = cx + Math.cos(ca) * cd;
+          let cly = cy + Math.sin(ca) * cd;
+          clx = Math.max(20, Math.min(width - 20, clx));
+          cly = Math.max(30, Math.min(height - 30, cly));
+
+          const cmx = (cx + clx) / 2 + (Math.random() - 0.5) * 40;
+          const cmy = (cy + cly) / 2 - 20 - Math.random() * 30;
+
+          stateRef.current.mars.push({
+            sx: cx + (Math.random() - 0.5) * 14,
+            sy: cy + (Math.random() - 0.5) * 14,
+            cx: cmx, cy: cmy,
+            tx: clx, ty: cly,
+            elapsed: 0,
+            duration: 1.0 + Math.random() * 0.4,
+            delay: i * 0.04 + 0.05 + c * 0.03,
+            color: PALETTE[Math.floor(Math.random() * PALETTE.length)],
+            size: 3,
+            trail: [],
+            targetEl: null,
+            isMain: false,
+            blockIndex: i,
+          });
+        }
       });
 
-      stateRef.current.nextBgTime = performance.now() + 800;
+      stateRef.current.nextBgTime = performance.now() + 900;
     };
 
     window.addEventListener('pointerdown', handlePointerDown);
@@ -283,7 +327,7 @@ export default function DownloadPage() {
 
       if (stateRef.current.started && now >= stateRef.current.nextBgTime) {
         spawnBgFirework();
-        stateRef.current.nextBgTime = now + 1600 + Math.random() * 1200;
+        stateRef.current.nextBgTime = now + 1700 + Math.random() * 1200;
       }
 
       // 背景烟花
@@ -420,7 +464,7 @@ export default function DownloadPage() {
           e * e * m.ty;
 
         m.trail.push({ x, y });
-        if (m.trail.length > 12) m.trail.shift();
+        if (m.trail.length > 14) m.trail.shift();
 
         ctx.globalAlpha = 1;
         ctx.strokeStyle = m.color;
@@ -447,16 +491,23 @@ export default function DownloadPage() {
             y: m.ty,
             color: m.color,
             bornAt: now,
-            life: 0.8,
-            size: 30,
+            life: m.isMain ? 0.9 : 0.6,
+            size: m.isMain ? 34 : 22,
           });
 
-          triggerFlyIn(m.targetEl, m.tx, m.ty);
+          if (m.isMain && m.targetEl) {
+            const block = stateRef.current.blocks[m.blockIndex];
+            if (block && !block.mainLanded) {
+              block.mainLanded = true;
+              triggerFlyIn(m.targetEl, m.tx, m.ty);
+            }
+          }
+
           stateRef.current.mars.splice(i, 1);
         }
       }
 
-      // 闪光（点击起点 + 落点）
+      // 闪光
       for (let i = stateRef.current.flashes.length - 1; i >= 0; i--) {
         const f = stateRef.current.flashes[i];
         const age = (now - f.bornAt) / 1000;
