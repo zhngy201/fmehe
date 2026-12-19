@@ -13,10 +13,57 @@ interface AppItem {
   created_at?: string;
 }
 
+const PALETTE = [
+  '#FFD700', '#FF5E7E', '#FFB7C5', '#7CE0FF',
+  '#B48CFF', '#FFF2A6', '#FF9F43', '#5CFFC8',
+];
+
+type BurstParticle = {
+  x: number; y: number;
+  vx: number; vy: number;
+  alpha: number; decay: number;
+  color: string;
+  size: number;
+  gravity: number;
+  trail: { x: number; y: number }[];
+};
+
+type MarsParticle = {
+  sx: number; sy: number;
+  cx: number; cy: number;
+  tx: number; ty: number;
+  elapsed: number;
+  duration: number;
+  delay: number;
+  color: string;
+  size: number;
+  trail: { x: number; y: number }[];
+  landed: boolean;
+  landedAt: number;
+  blockIndex: number;
+};
+
+type BgFirework = {
+  startX: number; startY: number;
+  targetX: number; targetY: number;
+  riseElapsed: number;
+  riseDuration: number;
+  color: string;
+  exploded: boolean;
+  explodedAt: number;
+  particles: BurstParticle[];
+};
+
+type BlockState = {
+  el: HTMLElement;
+  totalMars: number;
+  arrivedMars: number;
+  revealed: boolean;
+};
+
 export default function DownloadPage() {
   const [apps, setApps] = useState<AppItem[]>([]);
   const [clicked, setClicked] = useState(false);
-  const [entered, setEntered] = useState(false);
   const [celebrating, setCelebrating] = useState(false);
   const [countdown, setCountdown] = useState({
     days: 0, hours: 0, minutes: 0, seconds: 0,
@@ -24,6 +71,14 @@ export default function DownloadPage() {
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
+  const stateRef = useRef({
+    started: false,
+    bursts: [] as BurstParticle[],
+    mars: [] as MarsParticle[],
+    bgFireworks: [] as BgFirework[],
+    nextBgTime: 0,
+    blocks: [] as BlockState[],
+  });
 
   useEffect(() => {
     fetch('/api/apps')
@@ -75,225 +130,334 @@ export default function DownloadPage() {
     resize();
     window.addEventListener('resize', resize);
 
-    type Particle = {
-      sx: number; sy: number;
-      cx: number; cy: number;
-      tx: number; ty: number;
-      duration: number;
-      delay: number;
-      color: string;
-      size: number;
-      trail: { x: number; y: number }[];
-    };
-
-    type Burst = {
-      x: number; y: number;
-      vx: number; vy: number;
-      alpha: number; decay: number;
-      color: string; size: number;
-      trail: { x: number; y: number }[];
-    };
-
-    const palette = [
-      '#FFD700', '#FF5E7E', '#FFB7C5', '#7CE0FF',
-      '#B48CFF', '#FFF2A6', '#FF9F43', '#5CFFC8',
-    ];
-
-    const particles: Particle[] = [];
-    const bursts: Burst[] = [];
-    let raf = 0;
-    let stopped = false;
-    let startedAt = 0;
-    let started = false;
-
     const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
 
-    const collectTargets = () => {
-      if (!contentRef.current) return [] as { x: number; y: number }[];
-      const list: { x: number; y: number }[] = [];
-      const els = contentRef.current.querySelectorAll('[data-fw]');
-      els.forEach(el => {
-        const r = el.getBoundingClientRect();
-        const count = Math.max(6, Math.min(20, Math.floor((r.width * r.height) / 4500)));
-        for (let i = 0; i < count; i++) {
-          list.push({
-            x: r.left + Math.random() * r.width,
-            y: r.top + Math.random() * r.height,
-          });
-        }
-      });
-      return list;
-    };
-
-    const trigger = (clickX: number, clickY: number) => {
-      if (started) return;
-      started = true;
-      startedAt = performance.now();
-
-      // 爆炸粒子（不飞向目标，只扩散下落）
-      const burstCount = 70;
-      for (let i = 0; i < burstCount; i++) {
-        const a = (Math.PI * 2 * i) / burstCount + Math.random() * 0.15;
-        const sp = 1.5 + Math.random() * 4.5;
-        bursts.push({
-          x: clickX, y: clickY,
+    const createBurstParticles = (
+      x: number, y: number, count: number, speed: number, gravity: number
+    ) => {
+      const color = PALETTE[Math.floor(Math.random() * PALETTE.length)];
+      const particles: BurstParticle[] = [];
+      for (let i = 0; i < count; i++) {
+        const a = (Math.PI * 2 * i) / count + Math.random() * 0.25;
+        const sp = speed * (0.4 + Math.random() * 0.8);
+        particles.push({
+          x, y,
           vx: Math.cos(a) * sp,
-          vy: Math.sin(a) * sp - 1,
+          vy: Math.sin(a) * sp - 0.5,
           alpha: 1,
-          decay: 0.008 + Math.random() * 0.012,
-          color: palette[Math.floor(Math.random() * palette.length)],
-          size: 1.2 + Math.random() * 2,
+          decay: 0.006 + Math.random() * 0.01,
+          color: Math.random() < 0.35
+            ? PALETTE[Math.floor(Math.random() * PALETTE.length)]
+            : color,
+          size: 1.5 + Math.random() * 2,
+          gravity,
           trail: [],
         });
       }
+      return particles;
+    };
 
-      // 飞向页面各内容块的火星
-      const targets = collectTargets();
-      targets.forEach(t => {
-        const color = palette[Math.floor(Math.random() * palette.length)];
-        const mx = (clickX + t.x) / 2 + (Math.random() - 0.5) * 200;
-        const my = (clickY + t.y) / 2 - 60 - Math.random() * 120;
+    const spawnBgFirework = () => {
+      if (stateRef.current.bgFireworks.length >= 3) return;
 
-        particles.push({
-          sx: clickX + (Math.random() - 0.5) * 40,
-          sy: clickY + (Math.random() - 0.5) * 40,
-          cx: mx, cy: my,
-          tx: t.x, ty: t.y,
-          duration: 1.2 + Math.random() * 0.6,
-          delay: Math.random() * 0.2,
-          color,
-          size: 1.5 + Math.random() * 2.2,
-          trail: [],
-        });
+      const startX = width * (0.1 + Math.random() * 0.8);
+      const targetX = startX + (Math.random() - 0.5) * 200;
+      const targetY = height * (0.15 + Math.random() * 0.28);
+
+      stateRef.current.bgFireworks.push({
+        startX,
+        startY: height + 10,
+        targetX,
+        targetY,
+        riseElapsed: 0,
+        riseDuration: 1.1 + Math.random() * 0.5,
+        color: PALETTE[Math.floor(Math.random() * PALETTE.length)],
+        exploded: false,
+        explodedAt: 0,
+        particles: [],
       });
-
-      // 内容 1.5s 后开始显现
-      setTimeout(() => setEntered(true), 1500);
     };
 
-    const onDown = (e: PointerEvent) => {
-      if (started) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      if (stateRef.current.started) return;
+      stateRef.current.started = true;
       setClicked(true);
-      trigger(e.clientX, e.clientY);
+
+      const cx = e.clientX;
+      const cy = e.clientY;
+
+      // 主烟花爆炸
+      const mainParticles = createBurstParticles(cx, cy, 80, 5, 0.03);
+      stateRef.current.bursts.push(...mainParticles);
+
+      // 收集内容块，发射火星
+      const blocksEls = contentRef.current?.querySelectorAll('[data-fw]');
+      if (blocksEls && blocksEls.length > 0) {
+        Array.from(blocksEls).forEach((el, i) => {
+          const rect = el.getBoundingClientRect();
+          if (rect.width === 0 && rect.height === 0) return;
+
+          const count = 3 + Math.floor(Math.random() * 3);
+          stateRef.current.blocks.push({
+            el: el as HTMLElement,
+            totalMars: count,
+            arrivedMars: 0,
+            revealed: false,
+          });
+
+          for (let j = 0; j < count; j++) {
+            const tx = rect.left + Math.random() * rect.width;
+            const ty = rect.top + Math.random() * rect.height;
+            const mx = (cx + tx) / 2 + (Math.random() - 0.5) * 140;
+            const my = (cy + ty) / 2 - 70 - Math.random() * 100;
+
+            stateRef.current.mars.push({
+              sx: cx + (Math.random() - 0.5) * 40,
+              sy: cy + (Math.random() - 0.5) * 40,
+              cx: mx, cy: my,
+              tx, ty,
+              elapsed: 0,
+              duration: 2.0 + Math.random() * 0.8,
+              delay: Math.random() * 0.3,
+              color: PALETTE[Math.floor(Math.random() * PALETTE.length)],
+              size: 1.8 + Math.random() * 1.8,
+              trail: [],
+              landed: false,
+              landedAt: 0,
+              blockIndex: i,
+            });
+          }
+        });
+      }
+
+      stateRef.current.nextBgTime = performance.now() + 800;
     };
-    window.addEventListener('pointerdown', onDown);
+
+    window.addEventListener('pointerdown', handlePointerDown);
+
+    let raf = 0;
+    let stopped = false;
+    let lastTime = performance.now();
 
     const loop = (now: number) => {
       if (stopped) return;
+
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
       ctx.clearRect(0, 0, width, height);
       ctx.globalCompositeOperation = 'lighter';
 
-      const elapsed = started ? (now - startedAt) / 1000 : 0;
+      if (stateRef.current.started && now >= stateRef.current.nextBgTime) {
+        spawnBgFirework();
+        stateRef.current.nextBgTime = now + 1600 + Math.random() * 1200;
+      }
 
-      // 爆炸粒子
-      for (let i = bursts.length - 1; i >= 0; i--) {
-        const b = bursts[i];
-        b.vy += 0.04;
-        b.vx *= 0.988;
-        b.vy *= 0.988;
-        b.x += b.vx;
-        b.y += b.vy;
-        b.alpha -= b.decay;
+      // 背景烟花
+      for (let i = stateRef.current.bgFireworks.length - 1; i >= 0; i--) {
+        const fw = stateRef.current.bgFireworks[i];
 
-        if (b.alpha <= 0 || b.y > height + 40) {
-          bursts.splice(i, 1);
+        if (!fw.exploded) {
+          fw.riseElapsed += dt;
+          const t = Math.min(1, fw.riseElapsed / fw.riseDuration);
+          const e = easeOutCubic(t);
+          const x = fw.startX + (fw.targetX - fw.startX) * e;
+          const y = fw.startY + (fw.targetY - fw.startY) * e;
+
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = fw.color;
+          ctx.shadowBlur = 12;
+          ctx.shadowColor = fw.color;
+          ctx.beginPath();
+          ctx.arc(x, y, 3, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.shadowBlur = 0;
+
+          ctx.globalAlpha = 0.5;
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(x, y + 20);
+          ctx.strokeStyle = fw.color;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          if (t >= 1) {
+            fw.exploded = true;
+            fw.explodedAt = now;
+            fw.particles = createBurstParticles(fw.targetX, fw.targetY, 60, 4, 0.03);
+          }
+        } else {
+          const age = (now - fw.explodedAt) / 1000;
+          if (age > 3) {
+            stateRef.current.bgFireworks.splice(i, 1);
+            continue;
+          }
+
+          for (const p of fw.particles) {
+            p.vy += p.gravity;
+            p.vx *= 0.985;
+            p.vy *= 0.985;
+            p.x += p.vx;
+            p.y += p.vy;
+            p.alpha -= p.decay;
+            if (p.alpha <= 0) continue;
+
+            p.trail.push({ x: p.x, y: p.y });
+            if (p.trail.length > 6) p.trail.shift();
+
+            ctx.globalAlpha = Math.max(0, p.alpha);
+            ctx.strokeStyle = p.color;
+            ctx.fillStyle = p.color;
+            ctx.lineWidth = p.size;
+            ctx.lineCap = 'round';
+
+            if (p.trail.length > 1) {
+              ctx.beginPath();
+              ctx.moveTo(p.trail[0].x, p.trail[0].y);
+              for (let j = 1; j < p.trail.length; j++) {
+                ctx.lineTo(p.trail[j].x, p.trail[j].y);
+              }
+              ctx.stroke();
+            }
+
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.size * 0.85, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+
+      // 主烟花爆炸粒子
+      for (let i = stateRef.current.bursts.length - 1; i >= 0; i--) {
+        const p = stateRef.current.bursts[i];
+        p.vy += p.gravity;
+        p.vx *= 0.99;
+        p.vy *= 0.99;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.alpha -= p.decay;
+
+        if (p.alpha <= 0 || p.y > height + 40) {
+          stateRef.current.bursts.splice(i, 1);
           continue;
         }
 
-        b.trail.push({ x: b.x, y: b.y });
-        if (b.trail.length > 6) b.trail.shift();
+        p.trail.push({ x: p.x, y: p.y });
+        if (p.trail.length > 8) p.trail.shift();
 
-        ctx.globalAlpha = Math.max(0, b.alpha);
-        ctx.beginPath();
-        ctx.strokeStyle = b.color;
-        ctx.lineWidth = b.size;
+        ctx.globalAlpha = Math.max(0, p.alpha);
+        ctx.strokeStyle = p.color;
+        ctx.fillStyle = p.color;
+        ctx.lineWidth = p.size;
         ctx.lineCap = 'round';
-        if (b.trail.length > 1) {
-          ctx.moveTo(b.trail[0].x, b.trail[0].y);
-          for (let j = 1; j < b.trail.length; j++) ctx.lineTo(b.trail[j].x, b.trail[j].y);
+
+        if (p.trail.length > 1) {
+          ctx.beginPath();
+          ctx.moveTo(p.trail[0].x, p.trail[0].y);
+          for (let j = 1; j < p.trail.length; j++) {
+            ctx.lineTo(p.trail[j].x, p.trail[j].y);
+          }
           ctx.stroke();
         }
+
         ctx.beginPath();
-        ctx.fillStyle = b.color;
-        ctx.arc(b.x, b.y, b.size * 0.8, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, p.size * 0.85, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // 飞向目标的火星
-      for (let i = particles.length - 1; i >= 0; i--) {
-        const p = particles[i];
-        const lt = (elapsed - p.delay) / p.duration;
-        if (lt < 0) continue;
+      // 火星飞向内容块
+      for (let i = stateRef.current.mars.length - 1; i >= 0; i--) {
+        const m = stateRef.current.mars[i];
 
-        const t = Math.min(1, lt);
-        const e = easeOutCubic(t);
-
-        const x = (1 - e) * (1 - e) * p.sx + 2 * (1 - e) * e * p.cx + e * e * p.tx;
-        const y = (1 - e) * (1 - e) * p.sy + 2 * (1 - e) * e * p.cy + e * e * p.ty;
-
-        p.trail.push({ x, y });
-        if (p.trail.length > 8) p.trail.shift();
-
-        let alpha = 1;
-        let size = p.size;
-
-        if (t >= 1) {
-          const fadeT = (elapsed - p.delay - p.duration) / 0.7;
-          if (fadeT < 0) alpha = 1;
-          else if (fadeT < 0.25) {
-            size = p.size * (1 + (1 - fadeT / 0.25) * 1.4);
-            alpha = 1;
-          } else {
-            alpha = Math.max(0, 1 - (fadeT - 0.25) / 0.75);
-          }
-        }
-
-        if (alpha <= 0) {
-          particles.splice(i, 1);
+        if (m.delay > 0) {
+          m.delay -= dt;
           continue;
         }
 
-        // 到达目标时的闪光
-        if (t >= 1 && elapsed - p.delay - p.duration < 0.5) {
-          const ft = (elapsed - p.delay - p.duration) / 0.5;
-          const grad = ctx.createRadialGradient(x, y, 0, x, y, 24);
-          grad.addColorStop(0, `rgba(255, 255, 220, ${(1 - ft) * 0.9})`);
-          grad.addColorStop(0.5, `rgba(255, 215, 120, ${(1 - ft) * 0.4})`);
-          grad.addColorStop(1, 'rgba(255, 215, 120, 0)');
+        if (!m.landed) {
+          m.elapsed += dt;
+          const t = Math.min(1, m.elapsed / m.duration);
+          const e = easeOutCubic(t);
+
+          const x =
+            (1 - e) * (1 - e) * m.sx +
+            2 * (1 - e) * e * m.cx +
+            e * e * m.tx;
+          const y =
+            (1 - e) * (1 - e) * m.sy +
+            2 * (1 - e) * e * m.cy +
+            e * e * m.ty;
+
+          m.trail.push({ x, y });
+          if (m.trail.length > 10) m.trail.shift();
+
           ctx.globalAlpha = 1;
+          ctx.strokeStyle = m.color;
+          ctx.fillStyle = m.color;
+          ctx.lineWidth = m.size;
+          ctx.lineCap = 'round';
+          ctx.shadowBlur = 10;
+          ctx.shadowColor = m.color;
+
+          if (m.trail.length > 1) {
+            ctx.beginPath();
+            ctx.moveTo(m.trail[0].x, m.trail[0].y);
+            for (let j = 1; j < m.trail.length; j++) {
+              ctx.lineTo(m.trail[j].x, m.trail[j].y);
+            }
+            ctx.stroke();
+          }
+
+          ctx.beginPath();
+          ctx.arc(x, y, m.size, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.shadowBlur = 0;
+
+          if (t >= 1) {
+            m.landed = true;
+            m.landedAt = now;
+
+            const block = stateRef.current.blocks[m.blockIndex];
+            if (block && !block.revealed) {
+              block.arrivedMars++;
+              if (block.arrivedMars >= block.totalMars) {
+                block.revealed = true;
+                block.el.setAttribute('data-revealed', 'true');
+              }
+            }
+          }
+        } else {
+          const landElapsed = (now - m.landedAt) / 1000;
+          if (landElapsed > 1.2) {
+            stateRef.current.mars.splice(i, 1);
+            continue;
+          }
+
+          const flashAlpha = Math.max(0, 1 - landElapsed / 0.9);
+          ctx.globalAlpha = flashAlpha;
+          const grad = ctx.createRadialGradient(m.tx, m.ty, 0, m.tx, m.ty, 28);
+          grad.addColorStop(0, m.color);
+          grad.addColorStop(1, 'transparent');
           ctx.fillStyle = grad;
           ctx.beginPath();
-          ctx.arc(x, y, 24, 0, Math.PI * 2);
+          ctx.arc(m.tx, m.ty, 28, 0, Math.PI * 2);
           ctx.fill();
         }
-
-        ctx.globalAlpha = alpha;
-        ctx.beginPath();
-        ctx.strokeStyle = p.color;
-        ctx.lineWidth = size;
-        ctx.lineCap = 'round';
-        if (p.trail.length > 1) {
-          ctx.moveTo(p.trail[0].x, p.trail[0].y);
-          for (let j = 1; j < p.trail.length; j++) ctx.lineTo(p.trail[j].x, p.trail[j].y);
-          ctx.stroke();
-        }
-        ctx.beginPath();
-        ctx.fillStyle = p.color;
-        ctx.arc(x, y, size * 0.9, 0, Math.PI * 2);
-        ctx.fill();
       }
 
       ctx.globalAlpha = 1;
+      ctx.shadowBlur = 0;
       ctx.globalCompositeOperation = 'source-over';
       raf = requestAnimationFrame(loop);
     };
+
     raf = requestAnimationFrame(loop);
 
     return () => {
       stopped = true;
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', resize);
-      window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointerdown', handlePointerDown);
     };
   }, []);
 
@@ -339,13 +503,21 @@ export default function DownloadPage() {
         .ny-content {
           position: relative; z-index: 5;
           max-width: 1000px; margin: 0 auto; padding: 26px 20px 90px;
-          transition: opacity 1.2s ease;
+        }
+        [data-fw] {
+          opacity: 0;
+          pointer-events: none;
+          transition: opacity 0.9s ease, filter 0.6s ease;
+        }
+        [data-fw][data-revealed="true"] {
+          opacity: 1;
+          pointer-events: auto;
         }
         .ny-hint {
           position: fixed; inset: 0; z-index: 4;
           display: flex; align-items: center; justify-content: center;
           flex-direction: column; gap: 14px; pointer-events: none;
-          transition: opacity 0.4s ease;
+          transition: opacity 0.5s ease;
         }
         .ny-title {
           font-size: clamp(2rem, 6.4vw, 4rem); line-height: 1.15; margin-top: 18px;
@@ -388,18 +560,11 @@ export default function DownloadPage() {
             🎆 点击屏幕任意位置
           </div>
           <div style={{ opacity: 0.82, color: '#DCE5FF', textAlign: 'center', padding: '0 20px' }}>
-            烟花炸开，火星飞向各处，组成下载页内容
+            烟花炸开，火星飞向各个位置，点亮下载页内容
           </div>
         </div>
 
-        <div
-          ref={contentRef}
-          className="ny-content"
-          style={{
-            opacity: entered ? 1 : 0,
-            pointerEvents: entered ? 'auto' : 'none',
-          }}
-        >
+        <div ref={contentRef} className="ny-content">
           <div data-fw style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <div style={{ fontWeight: 800, letterSpacing: 1, color: '#EAF2FF' }}>
               ✨ Glass Hub · 跨年夜
