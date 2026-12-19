@@ -16,7 +16,9 @@ export default function PostPage() {
     const utc = Date.UTC(y, (m || 1) - 1, d || 1, hh || 0, mm || 0, ss || 0);
     const cst = new Date(utc + 8 * 60 * 60 * 1000);
     const pad = (n: number) => String(n).padStart(2, '0');
-    return `${cst.getUTCFullYear()}/${pad(cst.getUTCMonth() + 1)}/${pad(cst.getUTCDate())} ${pad(cst.getUTCHours())}:${pad(cst.getUTCMinutes())}`;
+    return `${cst.getUTCFullYear()}/${pad(cst.getUTCMonth() + 1)}/${pad(
+      cst.getUTCDate()
+    )} ${pad(cst.getUTCHours())}:${pad(cst.getUTCMinutes())}`;
   };
 
   const load = async () => {
@@ -45,7 +47,7 @@ export default function PostPage() {
     else setMsg(data.error || '密码错误');
   };
 
-  const images = (() => {
+  const legacyImages = (() => {
     try {
       if (!post?.images) return [];
       return JSON.parse(post.images);
@@ -53,6 +55,44 @@ export default function PostPage() {
       return [];
     }
   })();
+
+  const renderContent = (text: string) => {
+    const lines = String(text || '').split('\n');
+
+    return lines.map((line, idx) => {
+      const m = line.match(/^!\[.*?\]\((.*?)\)$/);
+      if (m) {
+        return (
+          <img
+            key={idx}
+            src={m[1]}
+            alt=""
+            style={{
+              width: '100%',
+              borderRadius: 14,
+              margin: '12px 0',
+              display: 'block',
+            }}
+          />
+        );
+      }
+
+      return (
+        <p
+          key={idx}
+          style={{
+            margin: '0 0 10px',
+            lineHeight: 1.8,
+            whiteSpace: 'pre-wrap',
+            wordBreak: 'break-word',
+            color: '#eef1ff',
+          }}
+        >
+          {line}
+        </p>
+      );
+    });
+  };
 
   if (!post) {
     return (
@@ -78,28 +118,22 @@ export default function PostPage() {
             onChange={e => setPassword(e.target.value)}
             style={{ width: '100%', padding: 12, color: '#fff' }}
           />
-          <button className="glass" onClick={unlock} style={{ marginTop: 12, padding: '10px 24px', cursor: 'pointer' }}>
+          <button
+            className="glass"
+            onClick={unlock}
+            style={{ marginTop: 12, padding: '10px 24px', cursor: 'pointer' }}
+          >
             解锁查看
           </button>
           {msg && <p style={{ color: '#ff7b7b', marginTop: 10 }}>{msg}</p>}
         </div>
       ) : (
         <>
-          <pre
-            style={{
-              whiteSpace: 'pre-wrap',
-              wordBreak: 'break-word',
-              lineHeight: 1.8,
-              fontSize: '1rem',
-              color: '#eef1ff',
-            }}
-          >
-            {post.content}
-          </pre>
+          <div>{renderContent(post.content)}</div>
 
-          {images.length > 0 && (
+          {legacyImages.length > 0 && (
             <div style={{ display: 'grid', gap: 16, marginTop: 28 }}>
-              {images.map((img: string, i: number) => (
+              {legacyImages.map((img: string, i: number) => (
                 <img
                   key={i}
                   src={img}
@@ -113,7 +147,11 @@ export default function PostPage() {
       )}
 
       <div style={{ marginTop: 24 }}>
-        <a href="/" className="glass" style={{ padding: '8px 18px', borderRadius: 999, color: '#7cc4ff' }}>
+        <a
+          href="/"
+          className="glass"
+          style={{ padding: '8px 18px', borderRadius: 999, color: '#7cc4ff' }}
+        >
           ← 返回首页
         </a>
       </div>
