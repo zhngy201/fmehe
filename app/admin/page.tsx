@@ -7,7 +7,8 @@ export default function Admin() {
   const [tab, setTab] = useState<'posts' | 'files' | 'announce' | 'users' | 'appeals' | 'apps'>('posts');
 
   const [myId, setMyId] = useState<number | null>(null);
-
+  const [myRole, setMyRole] = useState('user');
+  
   const [posts, setPosts] = useState<any[]>([]);
   const [files, setFiles] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
@@ -42,7 +43,7 @@ export default function Admin() {
   
   const token = () => localStorage.getItem('token') || '';
 
-  useEffect(() => {
+ useEffect(() => {
   const t = localStorage.getItem('token');
   if (!t) {
     router.push('/login');
@@ -62,43 +63,44 @@ export default function Admin() {
 }, [router]);
 
   const refresh = async () => {
-    fetch('/api/posts')
-      .then(r => r.json())
-      .then(d => { if (Array.isArray(d)) setPosts(d); })
-      .catch(() => {});
+  fetch('/api/posts')
+    .then(r => r.json())
+    .then(d => { if (Array.isArray(d)) setPosts(d); })
+    .catch(() => {});
 
-    fetch('/api/files')
-      .then(r => r.json())
-      .then(d => { if (Array.isArray(d)) setFiles(d); })
-      .catch(() => {});
+  fetch('/api/files')
+    .then(r => r.json())
+    .then(d => { if (Array.isArray(d)) setFiles(d); })
+    .catch(() => {});
 
-    const headers = { Authorization: `Bearer ${token()}` };
+  const nr = await fetch('/api/ann/history');
+  if (nr.ok) {
+    const d = await nr.json();
+    if (Array.isArray(d)) setAnnouncements(d);
+  }
 
-    const ur = await fetch('/api/admin/users', { headers });
-    if (ur.ok) {
-      const d = await ur.json();
-      if (Array.isArray(d)) setUsers(d);
-    }
+  const apr = await fetch('/api/apps');
+  if (apr.ok) {
+    const d = await apr.json();
+    if (Array.isArray(d)) setApps(d);
+  }
 
-    const ar = await fetch('/api/admin/appeals', { headers });
-    if (ar.ok) {
-      const d = await ar.json();
-      if (Array.isArray(d)) setAppeals(d);
-    }
+  if (myRole !== 'admin') return;
 
-    const nr = await fetch('/api/ann/history');
-    if (nr.ok) {
-      const d = await nr.json();
-      if (Array.isArray(d)) setAnnouncements(d);
-    }
+  const headers = { Authorization: `Bearer ${token()}` };
 
-    const apr = await fetch('/api/apps');
-    if (apr.ok) {
-      const d = await apr.json();
-      if (Array.isArray(d)) setApps(d);
-    }
-  };
+  const ur = await fetch('/api/admin/users', { headers });
+  if (ur.ok) {
+    const d = await ur.json();
+    if (Array.isArray(d)) setUsers(d);
+  }
 
+  const ar = await fetch('/api/admin/appeals', { headers });
+  if (ar.ok) {
+    const d = await ar.json();
+    if (Array.isArray(d)) setAppeals(d);
+  }
+};
   const publishPost = async () => {
     setPostMsg('');
     if (!title || !content) {
@@ -345,23 +347,31 @@ export default function Admin() {
 
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 24 }}>
         {[
-          ['posts', '📝 发文章'],
-          ['files', '📁 管文件'],
-          ['announce', '📢 管公告'],
-          ['users', '👥 管用户'],
-          ['appeals', '📩 申诉'],
-          ['apps', '📱 管软件'],
-        ].map(([id, label]) => (
-          <button
-            key={id}
-            className="glass"
-            onClick={() => setTab(id as any)}
-            style={{
-              padding: '8px 16px',
-              borderRadius: 999,
-              cursor: 'pointer',
-              color: tab === id ? '#7cc4ff' : '#fff',
-            }}
+  ['posts', '📝 发文章'],
+  ...(myRole === 'admin'
+    ? [
+        ['files', '📁 管文件'],
+        ['announce', '📢 管公告'],
+        ['users', '👥 管用户'],
+        ['appeals', '📩 申诉'],
+        ['apps', '📱 管软件'],
+      ]
+    : []),
+].map(([id, label]) => (
+  <button
+    key={id as string}
+    className="glass"
+    onClick={() => setTab(id as any)}
+    style={{
+      padding: '8px 16px',
+      borderRadius: 999,
+      cursor: 'pointer',
+      color: tab === id ? '#7cc4ff' : '#fff',
+    }}
+  >
+    {label}
+  </button>
+))}
           >
             {label}
           </button>
