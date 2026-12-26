@@ -1332,4 +1332,107 @@ export default function DownloadPage() {
 
         {eggBanner && <div className="ny-banner">{eggBanner}</div>}
 
-        <div className="ny-hint"
+               <div className="ny-hint" style={{ opacity: clicked ? 0 : 1 }}>
+          <div style={{ fontSize: '1.4rem', color: '#FFE8A3', fontWeight: 800, textAlign: 'center', padding: '0 20px' }}>
+            🎆 点击屏幕任意位置
+          </div>
+          <div style={{ opacity: 0.82, color: '#DCE5FF', textAlign: 'center', padding: '0 20px' }}>
+            烟花在点击处炸开，最后 10 秒一起倒数跨年
+          </div>
+        </div>
+
+        <div ref={contentRef} className="ny-content">
+          <div data-fw style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <div style={{ fontWeight: 800, letterSpacing: 1, color: '#EAF2FF' }}>
+              {isNewYearDay ? `🎊 Glass Hub · ${newYearNum} 元旦快乐` : '✨ Glass Hub · 跨年夜'}
+            </div>
+            <div style={{ display: 'flex', gap: 10 }}>
+              <Link href="/" className="glass" style={{ padding: '8px 16px', borderRadius: 999, color: '#E8ECFF' }}>🏠 首页</Link>
+              <Link href="/admin" className="glass" style={{ padding: '8px 16px', borderRadius: 999, color: '#E8ECFF' }}>🛠️ 后台</Link>
+            </div>
+          </div>
+
+          <div data-fw style={{ textAlign: 'center', padding: '40px 0 20px' }}>
+            <div className="glass" style={{ display: 'inline-block', padding: '8px 18px', borderRadius: 999, color: '#FFE8A3' }}>
+              {isNewYearDay ? `🎊 ${newYearNum} 元旦快乐 · 新年新起点` : `🎆 距离 ${newYearNum} 元旦`}
+            </div>
+            <h1 className="ny-title">
+              {celebrating ? `🎊 ${newYearNum} 新年快乐 · Happy New Year` : '软件下载 · 跨年夜'}
+            </h1>
+            <p style={{ opacity: 0.84, color: '#D9E3FF', marginTop: 10 }}>
+              {isNewYearDay ? '新的一年，新的资源，新的开始' : '23:59:50 开始 10 秒倒数，零点钟声烟花齐射'}
+            </p>
+          </div>
+
+          <div data-fw style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(64px, 1fr))', gap: 10, maxWidth: 560, margin: '0 auto' }}>
+            {([
+              ['DAYS 天', countdown.days],
+              ['HOURS 时', countdown.hours],
+              ['MINS 分', countdown.minutes],
+              ['SECS 秒', countdown.seconds],
+            ] as [string, number][]).map(([label, val]) => (
+              <div key={label} className="glass" style={{ padding: '14px 6px', borderRadius: 18 }}>
+                <div style={{ fontSize: '1.7rem', fontWeight: 800, color: '#FFE8A3', fontVariantNumeric: 'tabular-nums' }}>
+                  {pad(val)}
+                </div>
+                <div style={{ fontSize: '.7rem', opacity: 0.7, marginTop: 4, letterSpacing: 1 }}>
+                  {label}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div data-fw className="ny-card" style={{ marginTop: 24, textAlign: 'center' }}>
+            {latest ? (
+              <>
+                <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                  <h2 style={{ fontSize: '1.5rem', margin: 0, color: '#F3F6FF' }}>📱 {latest.name}</h2>
+                  <span className="glass" style={{ padding: '4px 12px', borderRadius: 999, color: '#7CC4FF', fontSize: '.84rem' }}>
+                    {latest.version}
+                  </span>
+                </div>
+                <p style={{ marginTop: 12, color: '#DCE5FF', opacity: 0.86 }}>
+                  {latest.description || 'Glass Hub 安卓客户端'}
+                </p>
+                <div style={{ marginTop: 22, display: 'inline-flex', gap: 12, flexWrap: 'wrap', justifyContent: 'center' }}>
+                  <a href={latest.download_url} className="ny-gold-btn">⬇️ 立即下载 APK</a>
+                </div>
+                {latest.changelog && (
+                  <div style={{ marginTop: 20, padding: 16, borderRadius: 16, background: 'rgba(255,255,255,.06)', border: '1px solid rgba(255,255,255,.12)', whiteSpace: 'pre-wrap', color: '#E6ECFF', textAlign: 'left' }}>
+                    <strong style={{ color: '#FFE8A3' }}>🎉 更新日志</strong>{'\n'}{latest.changelog}
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <h2 style={{ color: '#F3F6FF' }}>📱 客户端即将发布</h2>
+                <p style={{ marginTop: 10, color: '#DCE5FF', opacity: 0.85 }}>
+                  后台发布版本后这里会出现下载按钮
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+
+        <button
+          className="ny-preview-btn"
+          onClick={startPreview}
+          style={previewCount !== null ? { cursor: 'wait', opacity: 0.85 } : undefined}
+        >
+          {previewCount !== null ? `⏳ 倒计时 ${previewCount}...` : '🎊 预览 10 秒跨年'}
+        </button>
+
+        <button
+          className="ny-sound-btn"
+          onClick={() => {
+            const next = !soundOn;
+            setSoundOn(next);
+            if (next) { ensureAudio(); sfxTick(); }
+          }}
+        >
+          {soundOn ? '🔊 音效开' : '🔇 音效关'}
+        </button>
+      </div>
+    </>
+  );
+}
