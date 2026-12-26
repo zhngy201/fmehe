@@ -28,7 +28,7 @@ function audio() {
     if (!C) return null;
     ac = new C();
   }
-  if (ac.state === 'suspended') ac.resume().catch(()=>{});
+  if (ac.state === 'suspended') ac.resume().catch(() => {});
   return ac;
 }
 
@@ -193,24 +193,6 @@ function sBoom(pan = 0) {
   setTimeout(() => { boomCount = Math.max(0, boomCount - 1); }, 900);
 }
 
-function sBell() {
-  if (playBuf('bell', { gain: 0.7, rate: 1 })) return;
-  const c = audio(); if (!c) return;
-  const t = c.currentTime;
-  const base = 261.6;
-  [1, 2.0, 2.4, 3.0, 4.5, 5.33, 6.8].forEach((p, i) => {
-    const o = c.createOscillator();
-    const g = c.createGain();
-    o.type = 'sine';
-    o.frequency.value = base * p;
-    g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(0.11 / (i + 1), t + 0.015);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 3.2 + i * 0.15);
-    o.connect(g); g.connect(c.destination);
-    o.start(t); o.stop(t + 3.6);
-  });
-}
-
 function textImages(text, w, h, cx, cy, cd) {
   const k = text+'|'+w+'|'+h+'|'+Math.round(cx)+'|'+Math.round(cy)+(cd?'c':'b');
   const hit = tic.get(k); if (hit) return hit;
@@ -364,16 +346,21 @@ export default function DownloadPage() {
     lastSecRef.current = -1;
     const mobile = typeof window !== 'undefined' && window.innerWidth < 640;
     S.current.dense = true;
-    S.current.bgLimit = mobile ? 7 : 10;
+    S.current.bgLimit = mobile ? 14 : 18;
 
-    if (!startedRef.current) {
-      startedRef.current = true;
-      S.current.triggerEntry?.(window.innerWidth/2, window.innerHeight*0.42, true);
-    }
+    S.current.triggerEntry?.(window.innerWidth/2, window.innerHeight*0.42, true);
 
     setBanner(txt || `🎊 ${newYearNum} 新年快乐！`);
     setTimeout(() => setBanner(''), 10000);
-    if (soundRef.current) sBell();
+
+    if (soundRef.current) {
+      try {
+        sBoom(-0.4);
+        setTimeout(() => sBoom(0.4), 100);
+        setTimeout(() => sBoom(0), 200);
+      } catch {}
+    }
+
     S.current.spawnMidnight?.();
   };
 
@@ -600,7 +587,6 @@ export default function DownloadPage() {
 
     const pushBg = (sx, sy, tx, ty, dur, kind) => {
       const pan = ((sx / W) - 0.5) * 1.4;
-      if (soundRef.current) sRise(pan);
       S.current.bgFw.push({
         sx, sy, tx, ty, re: 0, rd: dur,
         color: PAL[Math.floor(Math.random()*PAL.length)],
@@ -609,6 +595,9 @@ export default function DownloadPage() {
         iColor: PAL[Math.floor(Math.random()*PAL.length)],
         pan,
       });
+      if (soundRef.current) {
+        try { sRise(pan); } catch {}
+      }
     };
 
     const spawnBg = () => {
@@ -731,7 +720,7 @@ export default function DownloadPage() {
 
       if (force) {
         S.current.dense = true;
-        S.current.bgLimit = isMobile() ? 6 : 6;
+        S.current.bgLimit = Math.max(S.current.bgLimit, 6);
         for (let k=0; k<3; k++) {
           const sx = W*(0.25+k*0.25+(Math.random()-0.5)*0.08);
           pushBg(
@@ -768,17 +757,24 @@ export default function DownloadPage() {
     const spawnMidnight = () => {
       const mobile = isMobile();
       S.current.dense = true;
-      S.current.bgLimit = mobile ? 7 : 10;
+      S.current.bgLimit = mobile ? 14 : 18;
       const now = performance.now();
       S.current.nextBg = now + 20;
       const cx = W/2, cy = H*0.36;
+
+      for (let k = 0; k < 3; k++) {
+        const ex = W * (0.28 + k * 0.22) + (Math.random() - 0.5) * 60;
+        const ey = H * (0.22 + Math.random() * 0.14);
+        const kind = k === 1 ? 'heart' : (k === 0 ? 'peony' : 'chrys');
+        S.current.bursts.push(...mkBg(ex, ey, kind));
+        S.current.flashes.push({ x: ex, y: ey, color: '#FFF7D6', bornAt: now, life: 0.6, size: 140 });
+      }
+      S.current.flashes.push({ x: cx, y: cy, color: '#FFF7D6', bornAt: now, life: 1.0, size: 320 });
 
       S.current.ripples.push({ x:cx, y:cy, color:'#FFE8A3', bornAt:now, life:1.8, maxR:Math.max(W,H)*0.55 });
       setTimeout(() => S.current.ripples.push({
         x:cx, y:cy, color:'#FFB7C5', bornAt:performance.now(), life:1.6, maxR:Math.max(W,H)*0.45
       }), 180);
-
-      S.current.flashes.push({ x:cx, y:cy, color:'#FFF7D6', bornAt:now, life:1.2, size:260 });
 
       const cfCount = mobile ? 100 : 200;
       for (let i=0; i<cfCount; i++) {
@@ -819,7 +815,6 @@ export default function DownloadPage() {
         }, dl));
       });
 
-      // 关键：立刻出“新年快乐”，不再等 900ms
       spawnTextBase('新年快乐', false);
 
       const bgCount = mobile ? 24 : 36;
@@ -831,8 +826,8 @@ export default function DownloadPage() {
 
       timers.push(setTimeout(() => {
         S.current.dense = false;
-        S.current.bgLimit = mobile ? 3 : 4;
-        S.current.nextBg = performance.now() + 400;
+        S.current.bgLimit = mobile ? 6 : 8;
+        S.current.nextBg = performance.now() + 300;
       }, 20000));
 
       midnightTimers.current = timers;
@@ -1359,7 +1354,7 @@ export default function DownloadPage() {
               {celebrating ? `🎊 ${newYearNum} 新年快乐 · Happy New Year` : '软件下载 · 跨年夜'}
             </h1>
             <p style={{ opacity:.84,color:'#D9E3FF',marginTop:10 }}>
-              {isJan1 ? '新的一年，新的资源，新的开始' : '23:59:50 开始 10 秒倒数，零点钟声烟花齐射'}
+              {isJan1 ? '新的一年，新的资源，新的开始' : '23:59:50 开始 10 秒倒数，零点烟花齐射'}
             </p>
           </div>
 
