@@ -38,13 +38,13 @@ const CROSS_END = 2.1;
 const STABLE_END = 5.0;
 const FADE_END = 6.8;
 
-// 最后 10 秒数字倒数节奏（每秒一个）
+// 最后 10 秒数字倒数节奏
 const CD_FLY_END = 0.45;
 const CD_CROSS_END = 0.65;
 const CD_HOLD_END = 0.9;
 const CD_FADE_END = 1.15;
 
-type Kind = 'peony' | 'chrysanthemum' | 'willow' | 'ring';
+type Kind = 'peony' | 'chrysanthemum' | 'willow' | 'ring' | 'heart';
 
 type BurstParticle = {
   x: number; y: number;
@@ -79,6 +79,26 @@ type Flash = {
   bornAt: number;
   life: number;
   size: number;
+};
+
+type Ripple = {
+  x: number; y: number;
+  color: string;
+  bornAt: number;
+  life: number;
+  maxR: number;
+};
+
+type Confetti = {
+  x: number; y: number;
+  vx: number; vy: number;
+  size: number;
+  rot: number;
+  vr: number;
+  color: string;
+  life: number;
+  bornAt: number;
+  sway: number;
 };
 
 type BgFirework = {
@@ -157,6 +177,78 @@ type TextFirework = {
 
 const textPointCache = new Map<string, { x: number; y: number }[]>();
 const textImageCache = new Map<string, { sharp: HTMLCanvasElement; glow: HTMLCanvasElement }>();
+
+let audioCtx: AudioContext | null = null;
+
+function ensureAudio(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  if (!audioCtx) {
+    const AudioCtor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtor) return null;
+    audioCtx = new AudioCtor();
+  }
+  if (audioCtx.state === 'suspended') {
+    audioCtx.resume().catch(() => {});
+  }
+  return audioCtx;
+}
+
+function sfxTick() {
+  const ac = ensureAudio();
+  if (!ac) return;
+  const now = ac.currentTime;
+  const osc = ac.createOscillator();
+  const gain = ac.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(900, now);
+  osc.frequency.exponentialRampToValueAtTime(480, now + 0.09);
+  gain.gain.setValueAtTime(0.001, now);
+  gain.gain.linearRampToValueAtTime(0.07, now + 0.01);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+  osc.connect(gain);
+  gain.connect(ac.destination);
+  osc.start(now);
+  osc.stop(now + 0.15);
+}
+
+function sfxBoom() {
+  const ac = ensureAudio();
+  if (!ac) return;
+  const now = ac.currentTime;
+  const osc = ac.createOscillator();
+  const gain = ac.createGain();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(140, now);
+  osc.frequency.exponentialRampToValueAtTime(42, now + 0.28);
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(0.12, now + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+  osc.connect(gain);
+  gain.connect(ac.destination);
+  osc.start(now);
+  osc.stop(now + 0.45);
+}
+
+function sfxBell() {
+  const ac = ensureAudio();
+  if (!ac) return;
+  const now = ac.currentTime;
+  [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now + i * 0.03);
+    gain.gain.setValueAtTime(0.0001, now + i * 0.03);
+    gain.gain.linearRampToValueAtTime(0.06, now + 0.03 + i * 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.8);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(now + i * 0.03);
+    osc.stop(now + 2.0);
+  });
+}
 
 function getTextImages(
   text: string, w: number, h: number, cx: number, cy: number, isCountdown = false
@@ -279,6 +371,7 @@ export default function DownloadPage() {
   const [luckySign, setLuckySign] = useState('');
   const [eggMode, setEggMode] = useState(false);
   const [previewCount, setPreviewCount] = useState<number | null>(null);
+  const [soundOn, setSoundOn] = useState(true);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -288,21 +381,33 @@ export default function DownloadPage() {
   const lastSecondFiredRef = useRef<number>(-1);
   const previewRunningRef = useRef(false);
   const previewTimersRef = useRef<number[]>([]);
+  const midnightTimersRef = useRef<number[]>([]);
+  const soundOnRef = useRef(true);
 
   const stateRef = useRef({
     started: false,
     bursts: [] as BurstParticle[],
     mars: [] as MarsParticle[],
     flashes: [] as Flash[],
+    ripples: [] as Ripple[],
+    confetti: [] as Confetti[],
     bgFireworks: [] as BgFirework[],
     textFireworks: [] as TextFirework[],
     nextBgTime: Infinity,
     blocks: [] as BlockState[],
-    bgLimit: 2,
+    bgLimit: 3,
     dense: false,
     spawnText: null as ((text: string) => void) | null,
     spawnCountdown: null as ((num: string) => void) | null,
+    spawnMidnight: null as (() => void) | null,
+    addRipple: null as ((x: number, y: number, color: string, maxR: number, life: number) => void) | null,
   });
+
+  const nowInit = new Date();
+  const newYearNum =
+    nowInit.getMonth() === 0 && nowInit.getDate() === 1
+      ? nowInit.getFullYear()
+      : nowInit.getFullYear() + 1;
 
   useEffect(() => {
     fetch('/api/apps')
@@ -319,18 +424,21 @@ export default function DownloadPage() {
     setIsNewYearDay(isJan1);
 
     if (isJan1) {
+      setCelebrating(true);
       setEggMode(true);
+      setClicked(true);
 
       const key = `new-year-egg-${now.getFullYear()}`;
-      if (!localStorage.getItem(key)) {
-        localStorage.setItem(key, '1');
-        const sign = LUCKY_SIGNS[Math.floor(Math.random() * LUCKY_SIGNS.length)];
-        setLuckySign(sign);
-        setEggBanner(sign);
-        setTimeout(() => setEggBanner(''), 9000);
-      }
+      try {
+        if (!localStorage.getItem(key)) {
+          localStorage.setItem(key, '1');
+          const sign = LUCKY_SIGNS[Math.floor(Math.random() * LUCKY_SIGNS.length)];
+          setLuckySign(sign);
+          setEggBanner(sign);
+          setTimeout(() => setEggBanner(''), 9000);
+        }
+      } catch {}
 
-      // 元旦当天：整点触发一次祝福烟花
       lastHourRef.current = now.getHours();
 
       jan1TimerRef.current = window.setInterval(() => {
@@ -356,7 +464,30 @@ export default function DownloadPage() {
     };
   }, []);
 
-  // 距离元旦倒计时 + 最后 10 秒数字烟花 + 到点进入彩蛋
+  useEffect(() => {
+    return () => {
+      previewTimersRef.current.forEach(t => clearTimeout(t));
+      previewTimersRef.current = [];
+      midnightTimersRef.current.forEach(t => clearTimeout(t));
+      midnightTimersRef.current = [];
+    };
+  }, []);
+
+  const enterMidnight = (bannerText?: string) => {
+    setCelebrating(true);
+    setEggMode(true);
+    setCountdown({ days: 0, hours: 0, minutes: 0, seconds: 0 });
+    lastSecondFiredRef.current = -1;
+
+    const text = bannerText || `🎊 ${newYearNum} 新年快乐！所愿皆所得`;
+    setEggBanner(text);
+    window.setTimeout(() => setEggBanner(''), 10000);
+
+    if (soundOnRef.current) sfxBell();
+    stateRef.current.spawnMidnight?.();
+  };
+
+  // 真实时间倒计时：最后 10 秒数字烟花，00:00:00 进入跨年零点流程
   useEffect(() => {
     const getTarget = () => new Date(new Date().getFullYear() + 1, 0, 1, 0, 0, 0);
     let target = getTarget();
@@ -369,18 +500,7 @@ export default function DownloadPage() {
       if (diff <= 0) {
         if (!newYearTriggeredRef.current) {
           newYearTriggeredRef.current = true;
-          setCelebrating(true);
-          setEggMode(true);
-          setCountdown({ days: 0, hours: 0, minutes: 0, seconds: 0 });
-          lastSecondFiredRef.current = -1;
-
-          // 如果此时 eggMode 已是 true，确保仍能立刻出一条祝福
-          window.setTimeout(() => {
-            if (stateRef.current.textFireworks.length === 0) {
-              const text = BLESS_TEXTS[Math.floor(Math.random() * BLESS_TEXTS.length)];
-              stateRef.current.spawnText?.(text);
-            }
-          }, 350);
+          enterMidnight(`🎊 ${newYearNum} 新年快乐！`);
         }
         target = getTarget();
         return;
@@ -397,12 +517,19 @@ export default function DownloadPage() {
         });
       }
 
-      // 最后 10 秒：10 → 1 数字烟花
       if (diff <= 10000 && diff > 0) {
         const sec = Math.ceil(diff / 1000);
         if (sec >= 1 && sec <= 10 && sec !== lastSecondFiredRef.current) {
           lastSecondFiredRef.current = sec;
           stateRef.current.spawnCountdown?.(String(sec));
+          stateRef.current.addRipple?.(
+            window.innerWidth / 2,
+            window.innerHeight * 0.36,
+            '#FFE8A3',
+            180,
+            0.8
+          );
+          if (soundOnRef.current) sfxTick();
         }
       }
     };
@@ -412,16 +539,16 @@ export default function DownloadPage() {
     return () => clearInterval(t);
   }, []);
 
-  // 彩蛋模式常驻：随机间隔放祝福文字烟花
+  // 彩蛋模式常驻：随机间隔放祝福文字烟花（不重叠）
   useEffect(() => {
     if (!eggMode) return;
 
-    stateRef.current.dense = true;
-    stateRef.current.bgLimit = 4;
-    stateRef.current.nextBgTime = Math.min(
-      stateRef.current.nextBgTime,
-      performance.now() + 300
-    );
+    if (!stateRef.current.started) {
+      if (stateRef.current.nextBgTime === Infinity) {
+        stateRef.current.nextBgTime = performance.now() + 600;
+      }
+      stateRef.current.bgLimit = Math.max(stateRef.current.bgLimit, 3);
+    }
 
     let cancelled = false;
     let nextTimer = 0;
@@ -438,7 +565,7 @@ export default function DownloadPage() {
 
     const scheduleNext = () => {
       if (cancelled) return;
-      const delay = 7000 + Math.random() * 6000;
+      const delay = 7500 + Math.random() * 5500;
       nextTimer = window.setTimeout(() => {
         fireOne();
         scheduleNext();
@@ -449,7 +576,7 @@ export default function DownloadPage() {
       if (cancelled) return;
       fireOne();
       scheduleNext();
-    }, 600);
+    }, 1200);
 
     return () => {
       cancelled = true;
@@ -458,48 +585,49 @@ export default function DownloadPage() {
     };
   }, [eggMode]);
 
-  // 清理预览定时器
-  useEffect(() => {
-    return () => {
-      previewTimersRef.current.forEach(t => clearTimeout(t));
-      previewTimersRef.current = [];
-    };
-  }, []);
-
-  // 预览：10 → 1 倒计时数字烟花，结束后进入彩蛋常驻
   const startPreview = () => {
     if (previewRunningRef.current) return;
+    previewRunningRef.current = true;
 
     previewTimersRef.current.forEach(t => clearTimeout(t));
     previewTimersRef.current = [];
-    previewRunningRef.current = true;
+    midnightTimersRef.current.forEach(t => clearTimeout(t));
+    midnightTimersRef.current = [];
+
     setClicked(true);
+    setCelebrating(false);
+    setEggMode(false);
+    setPreviewCount(10);
 
-    const runStep = (num: number) => {
-      if (num < 1) {
-        setPreviewCount(null);
-        setCelebrating(true);
-        setEggMode(true);
-
-        const id = window.setTimeout(() => {
-          previewRunningRef.current = false;
-          if (stateRef.current.textFireworks.length === 0) {
-            const text = BLESS_TEXTS[Math.floor(Math.random() * BLESS_TEXTS.length)];
-            stateRef.current.spawnText?.(text);
-          }
-        }, 320);
-        previewTimersRef.current.push(id);
-        return;
-      }
-
-      setPreviewCount(num);
-      stateRef.current.spawnCountdown?.(String(num));
-
-      const id = window.setTimeout(() => runStep(num - 1), 1000);
-      previewTimersRef.current.push(id);
+    const fireNum = (n: number) => {
+      setPreviewCount(n);
+      stateRef.current.spawnCountdown?.(String(n));
+      stateRef.current.addRipple?.(
+        window.innerWidth / 2,
+        window.innerHeight * 0.36,
+        '#FFE8A3',
+        180,
+        0.8
+      );
+      if (soundOnRef.current) sfxTick();
     };
 
-    runStep(10);
+    fireNum(10);
+
+    for (let i = 1; i <= 9; i++) {
+      const num = 10 - i;
+      const id = window.setTimeout(() => {
+        if (previewRunningRef.current) fireNum(num);
+      }, i * 1000);
+      previewTimersRef.current.push(id);
+    }
+
+    const id0 = window.setTimeout(() => {
+      setPreviewCount(null);
+      previewRunningRef.current = false;
+      enterMidnight(`🎊 ${newYearNum} 新年快乐！`);
+    }, 10000);
+    previewTimersRef.current.push(id0);
   };
 
   useEffect(() => {
@@ -637,6 +765,32 @@ export default function DownloadPage() {
             gravity: 0.064,
             drag: 0.992,
             trailLen: 5,
+            trail: [],
+          });
+        }
+      } else if (kind === 'heart') {
+        const n = 26;
+        for (let i = 0; i < n; i++) {
+          const t = (Math.PI * 2 * i) / n;
+          const hx = 16 * Math.pow(Math.sin(t), 3);
+          const hy = -(
+            13 * Math.cos(t) -
+            5 * Math.cos(2 * t) -
+            2 * Math.cos(3 * t) -
+            Math.cos(4 * t)
+          );
+          const scale = 0.23 + Math.random() * 0.03;
+          arr.push({
+            x, y,
+            vx: hx * scale,
+            vy: hy * scale,
+            alpha: 1,
+            decay: 0.012 + Math.random() * 0.005,
+            color: Math.random() < 0.72 ? '#FF3B5C' : '#FF7AB8',
+            size: 1.6 + Math.random() * 0.7,
+            gravity: 0.022,
+            drag: 0.986,
+            trailLen: 3,
             trail: [],
           });
         }
@@ -835,13 +989,10 @@ export default function DownloadPage() {
         performance.now() + (isCountdown ? 600 : 3200);
     };
 
-    stateRef.current.spawnText = (text: string) => spawnTextBase(text, false);
-    stateRef.current.spawnCountdown = (num: string) => spawnTextBase(num, true);
-
     const spawnBgFirework = () => {
       if (stateRef.current.bgFireworks.length >= stateRef.current.bgLimit) return;
 
-      const kinds: Kind[] = ['peony', 'chrysanthemum', 'willow', 'ring'];
+      const kinds: Kind[] = ['peony', 'chrysanthemum', 'willow', 'ring', 'heart'];
       const kind = kinds[Math.floor(Math.random() * kinds.length)];
 
       const startX = width * (0.12 + Math.random() * 0.76);
@@ -853,6 +1004,123 @@ export default function DownloadPage() {
         0.7 + Math.random() * 0.3, kind
       );
     };
+
+    const addRipple = (
+      x: number, y: number, color: string, maxR: number, life: number
+    ) => {
+      stateRef.current.ripples.push({
+        x, y, color,
+        bornAt: performance.now(),
+        life, maxR,
+      });
+    };
+
+    const spawnMidnightShow = () => {
+      stateRef.current.dense = true;
+      stateRef.current.bgLimit = 8;
+      const baseNow = performance.now();
+      stateRef.current.nextBgTime = baseNow + 30;
+
+      const cx = width / 2;
+      const cy = height * 0.36;
+
+      // 零点钟声波纹
+      addRipple(cx, cy, '#FFE8A3', Math.max(width, height) * 0.55, 1.8);
+      window.setTimeout(() => {
+        addRipple(cx, cy, '#FFB7C5', Math.max(width, height) * 0.45, 1.6);
+      }, 180);
+      stateRef.current.flashes.push({
+        x: cx, y: cy,
+        color: '#FFF7D6',
+        bornAt: baseNow,
+        life: 1.2,
+        size: 260,
+      });
+
+      // 彩带金粉
+      for (let i = 0; i < 160; i++) {
+        stateRef.current.confetti.push({
+          x: Math.random() * width,
+          y: -20 - Math.random() * height * 0.3,
+          vx: (Math.random() - 0.5) * 30,
+          vy: 40 + Math.random() * 90,
+          size: 2 + Math.random() * 4,
+          rot: Math.random() * Math.PI * 2,
+          vr: (Math.random() - 0.5) * 6,
+          color: Math.random() < 0.5
+            ? PALETTE[Math.floor(Math.random() * PALETTE.length)]
+            : '#FFE8A3',
+          life: 5 + Math.random() * 4,
+          bornAt: baseNow,
+          sway: Math.random() * Math.PI * 2,
+        });
+      }
+
+      midnightTimersRef.current.forEach(t => clearTimeout(t));
+      const timers: number[] = [];
+
+      // 第一波零点齐射
+      const salvo: { x: number; kind: Kind; delay: number }[] = [
+        { x: 0.2, kind: 'willow', delay: 0 },
+        { x: 0.5, kind: 'peony', delay: 70 },
+        { x: 0.8, kind: 'willow', delay: 140 },
+        { x: 0.35, kind: 'chrysanthemum', delay: 210 },
+        { x: 0.65, kind: 'heart', delay: 300 },
+        { x: 0.5, kind: 'ring', delay: 400 },
+        { x: 0.15, kind: 'peony', delay: 520 },
+        { x: 0.85, kind: 'chrysanthemum', delay: 600 },
+      ];
+
+      salvo.forEach(item => {
+        const id = window.setTimeout(() => {
+          const sx = width * item.x;
+          const tx = sx + (Math.random() - 0.5) * 160;
+          const ty = height * (0.16 + Math.random() * 0.2);
+          pushBgFirework(sx, height + 10, tx, ty, 0.68 + Math.random() * 0.22, item.kind);
+          if (soundOnRef.current) sfxBoom();
+        }, item.delay);
+        timers.push(id);
+      });
+
+      // 零点文字：新年快乐 → 年份 → 随机祝福（间隔大于文字总时长）
+      const words = [
+        '新年快乐',
+        String(newYearNum),
+        BLESS_TEXTS[Math.floor(Math.random() * BLESS_TEXTS.length)],
+      ];
+      words.forEach((w, idx) => {
+        const id = window.setTimeout(() => {
+          spawnTextBase(w, false);
+        }, 900 + idx * 7200);
+        timers.push(id);
+      });
+
+      // 跨年烟花秀：密集连续 20 多发
+      for (let i = 0; i < 22; i++) {
+        const id = window.setTimeout(() => {
+          if (stateRef.current.bgFireworks.length < stateRef.current.bgLimit) {
+            spawnBgFirework();
+            if (soundOnRef.current) sfxBoom();
+          }
+        }, 900 + i * 520);
+        timers.push(id);
+      }
+
+      // 25 秒后恢复常驻夜空
+      const endId = window.setTimeout(() => {
+        stateRef.current.dense = false;
+        stateRef.current.bgLimit = 3;
+        stateRef.current.nextBgTime = performance.now() + 1200;
+      }, 25000);
+      timers.push(endId);
+
+      midnightTimersRef.current = timers;
+    };
+
+    stateRef.current.spawnText = (text: string) => spawnTextBase(text, false);
+    stateRef.current.spawnCountdown = (num: string) => spawnTextBase(num, true);
+    stateRef.current.spawnMidnight = spawnMidnightShow;
+    stateRef.current.addRipple = addRipple;
 
     const handlePointerDown = (e: PointerEvent) => {
       if (stateRef.current.started) return;
@@ -970,6 +1238,25 @@ export default function DownloadPage() {
           now +
           (stateRef.current.dense ? 320 : 900) +
           Math.random() * (stateRef.current.dense ? 300 : 700);
+      }
+
+      // 钟声波纹
+      for (let i = stateRef.current.ripples.length - 1; i >= 0; i--) {
+        const rp = stateRef.current.ripples[i];
+        const age = (now - rp.bornAt) / 1000;
+        if (age > rp.life) {
+          stateRef.current.ripples.splice(i, 1);
+          continue;
+        }
+        const t = age / rp.life;
+        const r = rp.maxR * easeOutCubic(t);
+        const alpha = (1 - t) * 0.7;
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = rp.color;
+        ctx.lineWidth = 3 * (1 - t) + 0.6;
+        ctx.beginPath();
+        ctx.arc(rp.x, rp.y, r, 0, Math.PI * 2);
+        ctx.stroke();
       }
 
       for (let i = stateRef.current.bgFireworks.length - 1; i >= 0; i--) {
@@ -1110,7 +1397,6 @@ export default function DownloadPage() {
             ? Math.max(0, 1 - (age - stableEnd) / (fadeEnd - stableEnd))
             : 1;
 
-        // 飞行粒子：自下而上的抛物线 + 拖尾
         const particleAlpha = 1 - crossT;
         if (particleAlpha > 0.01) {
           for (const p of tf.particles) {
@@ -1153,7 +1439,6 @@ export default function DownloadPage() {
           }
         }
 
-        // 文字图像：柔和渐显，低亮 + 慢呼吸（倒计时更亮）
         if (age > flyEnd) {
           const images = getTextImages(tf.text, width, height, tf.centerX, tf.centerY, isCd);
           if (images) {
@@ -1174,7 +1459,6 @@ export default function DownloadPage() {
         }
 
         if (!isCd) {
-          // 字面火星：慢速游走 + 拖尾，柔和低亮
           if (age > CROSS_END) {
             const vis = Math.min(crossT, fadeOutT);
             for (const s of tf.sparks) {
@@ -1201,7 +1485,6 @@ export default function DownloadPage() {
             }
           }
 
-          // 星尘
           if (age > CROSS_END && age < STABLE_END) {
             if (now - tf.lastAmbientAt > 320) {
               tf.lastAmbientAt = now;
@@ -1249,7 +1532,6 @@ export default function DownloadPage() {
             ctx.fillRect(x - sd.size, y - sd.size, sd.size * 2, sd.size * 2);
           }
 
-          // 淡出飘散
           if (age > STABLE_END) {
             if (!tf.fadeInit) {
               tf.fadeInit = true;
@@ -1430,6 +1712,33 @@ export default function DownloadPage() {
         ctx.fill();
       }
 
+      // 彩带金粉
+      for (let i = stateRef.current.confetti.length - 1; i >= 0; i--) {
+        const cf = stateRef.current.confetti[i];
+        const age = (now - cf.bornAt) / 1000;
+        if (age > cf.life) {
+          stateRef.current.confetti.splice(i, 1);
+          continue;
+        }
+
+        cf.vy += 18 * dt;
+        cf.x += (cf.vx + Math.sin(cf.sway + age * 3) * 18) * dt;
+        cf.y += cf.vy * dt;
+        cf.rot += cf.vr * dt;
+
+        const alpha = age > cf.life - 1.5
+          ? Math.max(0, (cf.life - age) / 1.5)
+          : 1;
+
+        ctx.globalAlpha = alpha;
+        ctx.save();
+        ctx.translate(cf.x, cf.y);
+        ctx.rotate(cf.rot);
+        ctx.fillStyle = cf.color;
+        ctx.fillRect(-cf.size / 2, -cf.size, cf.size, cf.size * 2);
+        ctx.restore();
+      }
+
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
       raf = requestAnimationFrame(loop);
@@ -1554,8 +1863,20 @@ export default function DownloadPage() {
           cursor: pointer;
           backdrop-filter: blur(10px);
         }
+        .ny-sound-btn {
+          position: fixed; right: 16px; bottom: 58px;
+          z-index: 1000;
+          padding: 6px 12px;
+          border-radius: 999px;
+          background: rgba(20, 14, 45, 0.7);
+          border: 1px solid rgba(255, 220, 140, 0.35);
+          color: #FFE8A3;
+          font-size: 0.78rem;
+          cursor: pointer;
+          backdrop-filter: blur(10px);
+        }
         @media (max-width: 640px) {
-          .ny-content { padding: 18px 14px 90px; }
+          .ny-content { padding: 18px 14px 110px; }
           .ny-card { padding: 20px; }
         }
       `}</style>
@@ -1573,14 +1894,14 @@ export default function DownloadPage() {
             🎆 点击屏幕任意位置
           </div>
           <div style={{ opacity: 0.82, color: '#DCE5FF', textAlign: 'center', padding: '0 20px' }}>
-            烟花在点击处炸开，火星四散，内容从落点长出并归位
+            烟花在点击处炸开，最后 10 秒一起倒数跨年
           </div>
         </div>
 
         <div ref={contentRef} className="ny-content">
           <div data-fw style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <div style={{ fontWeight: 800, letterSpacing: 1, color: '#EAF2FF' }}>
-              {isNewYearDay ? '🎊 Glass Hub · 元旦快乐' : '✨ Glass Hub · 跨年夜'}
+              {isNewYearDay ? `🎊 Glass Hub · ${newYearNum} 元旦快乐` : '✨ Glass Hub · 跨年夜'}
             </div>
             <div style={{ display: 'flex', gap: 10 }}>
               <Link href="/" className="glass" style={{ padding: '8px 16px', borderRadius: 999, color: '#E8ECFF' }}>🏠 首页</Link>
@@ -1590,15 +1911,15 @@ export default function DownloadPage() {
 
           <div data-fw style={{ textAlign: 'center', padding: '40px 0 20px' }}>
             <div className="glass" style={{ display: 'inline-block', padding: '8px 18px', borderRadius: 999, color: '#FFE8A3' }}>
-              {isNewYearDay ? '🎊 元旦快乐 · 新年新起点' : '🎆 公历跨年倒计时'}
+              {isNewYearDay ? `🎊 ${newYearNum} 元旦快乐 · 新年新起点` : `🎆 距离 ${newYearNum} 元旦`}
             </div>
             <h1 className="ny-title">
-              {celebrating ? '🎊 新年快乐 · Happy New Year' : '软件下载 · 跨年夜'}
+              {celebrating ? `🎊 ${newYearNum} 新年快乐 · Happy New Year` : '软件下载 · 跨年夜'}
             </h1>
             <p style={{ opacity: 0.84, color: '#D9E3FF', marginTop: 10 }}>
               {isNewYearDay
                 ? '新的一年，新的资源，新的开始'
-                : '烟花盛放的瞬间，下载按钮飞回原位'}
+                : '23:59:50 开始 10 秒倒数，零点钟声烟花齐射'}
             </p>
           </div>
 
@@ -1609,58 +1930,4 @@ export default function DownloadPage() {
               ['MINS 分', countdown.minutes],
               ['SECS 秒', countdown.seconds],
             ].map(([label, val]) => (
-              <div key={label as string} className="glass" style={{ padding: '14px 6px', borderRadius: 18 }}>
-                <div style={{ fontSize: '1.7rem', fontWeight: 800, color: '#FFE8A3', fontVariantNumeric: 'tabular-nums' }}>
-                  {pad(Number(val))}
-                </div>
-                <div style={{ fontSize: '.7rem', opacity: 0.7, marginTop: 4, letterSpacing: 1 }}>
-                  {label}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div data-fw className="ny-card" style={{ marginTop: 24, textAlign: 'center' }}>
-            {latest ? (
-              <>
-                <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                  <h2 style={{ fontSize: '1.5rem', margin: 0, color: '#F3F6FF' }}>📱 {latest.name}</h2>
-                  <span className="glass" style={{ padding: '4px 12px', borderRadius: 999, color: '#7CC4FF', fontSize: '.84rem' }}>
-                    {latest.version}
-                  </span>
-                </div>
-                <p style={{ marginTop: 12, color: '#DCE5FF', opacity: 0.86 }}>
-                  {latest.description || 'Glass Hub 安卓客户端'}
-                </p>
-                <div style={{ marginTop: 22, display: 'inline-flex', gap: 12, flexWrap: 'wrap', justifyContent: 'center' }}>
-                  <a href={latest.download_url} className="ny-gold-btn">⬇️ 立即下载 APK</a>
-                </div>
-                {latest.changelog && (
-                  <div style={{ marginTop: 20, padding: 16, borderRadius: 16, background: 'rgba(255,255,255,.06)', border: '1px solid rgba(255,255,255,.12)', whiteSpace: 'pre-wrap', color: '#E6ECFF', textAlign: 'left' }}>
-                    <strong style={{ color: '#FFE8A3' }}>🎉 更新日志</strong>
-                    {'\n'}{latest.changelog}
-                  </div>
-                )}
-              </>
-            ) : (
-              <>
-                <h2 style={{ color: '#F3F6FF' }}>📱 客户端即将发布</h2>
-                <p style={{ marginTop: 10, color: '#DCE5FF', opacity: 0.85 }}>
-                  后台发布版本后这里会出现下载按钮
-                </p>
-              </>
-            )}
-          </div>
-        </div>
-
-        <button
-          className="ny-preview-btn"
-          onClick={startPreview}
-          style={previewCount !== null ? { cursor: 'wait', opacity: 0.85 } : undefined}
-        >
-          {previewCount !== null ? `⏳ 倒计时 ${previewCount}...` : '🎊 预览跨年彩蛋'}
-        </button>
-      </div>
-    </>
-  );
-}
+              <div key={label as string} className="glass" style={{ padding: '14px 
