@@ -278,6 +278,7 @@ export default function DownloadPage() {
   const [isNewYearDay, setIsNewYearDay] = useState(false);
   const [luckySign, setLuckySign] = useState('');
   const [eggMode, setEggMode] = useState(false);
+  const [previewCount, setPreviewCount] = useState<number | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -285,6 +286,8 @@ export default function DownloadPage() {
   const jan1TimerRef = useRef<number | null>(null);
   const lastHourRef = useRef<number>(-1);
   const lastSecondFiredRef = useRef<number>(-1);
+  const previewRunningRef = useRef(false);
+  const previewTimersRef = useRef<number[]>([]);
 
   const stateRef = useRef({
     started: false,
@@ -327,7 +330,7 @@ export default function DownloadPage() {
         setTimeout(() => setEggBanner(''), 9000);
       }
 
-      // 元旦当天：整点触发一次祝福烟花（克制，避免频繁打扰）
+      // 元旦当天：整点触发一次祝福烟花
       lastHourRef.current = now.getHours();
 
       jan1TimerRef.current = window.setInterval(() => {
@@ -370,6 +373,14 @@ export default function DownloadPage() {
           setEggMode(true);
           setCountdown({ days: 0, hours: 0, minutes: 0, seconds: 0 });
           lastSecondFiredRef.current = -1;
+
+          // 如果此时 eggMode 已是 true，确保仍能立刻出一条祝福
+          window.setTimeout(() => {
+            if (stateRef.current.textFireworks.length === 0) {
+              const text = BLESS_TEXTS[Math.floor(Math.random() * BLESS_TEXTS.length)];
+              stateRef.current.spawnText?.(text);
+            }
+          }, 350);
         }
         target = getTarget();
         return;
@@ -418,6 +429,7 @@ export default function DownloadPage() {
     const fireOne = () => {
       if (cancelled) return;
       if (document.hidden) return;
+      if (previewRunningRef.current) return;
       if (stateRef.current.textFireworks.length > 0) return;
 
       const text = BLESS_TEXTS[Math.floor(Math.random() * BLESS_TEXTS.length)];
@@ -445,6 +457,50 @@ export default function DownloadPage() {
       clearTimeout(nextTimer);
     };
   }, [eggMode]);
+
+  // 清理预览定时器
+  useEffect(() => {
+    return () => {
+      previewTimersRef.current.forEach(t => clearTimeout(t));
+      previewTimersRef.current = [];
+    };
+  }, []);
+
+  // 预览：10 → 1 倒计时数字烟花，结束后进入彩蛋常驻
+  const startPreview = () => {
+    if (previewRunningRef.current) return;
+
+    previewTimersRef.current.forEach(t => clearTimeout(t));
+    previewTimersRef.current = [];
+    previewRunningRef.current = true;
+    setClicked(true);
+
+    const runStep = (num: number) => {
+      if (num < 1) {
+        setPreviewCount(null);
+        setCelebrating(true);
+        setEggMode(true);
+
+        const id = window.setTimeout(() => {
+          previewRunningRef.current = false;
+          if (stateRef.current.textFireworks.length === 0) {
+            const text = BLESS_TEXTS[Math.floor(Math.random() * BLESS_TEXTS.length)];
+            stateRef.current.spawnText?.(text);
+          }
+        }, 320);
+        previewTimersRef.current.push(id);
+        return;
+      }
+
+      setPreviewCount(num);
+      stateRef.current.spawnCountdown?.(String(num));
+
+      const id = window.setTimeout(() => runStep(num - 1), 1000);
+      previewTimersRef.current.push(id);
+    };
+
+    runStep(10);
+  };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -1599,16 +1655,10 @@ export default function DownloadPage() {
 
         <button
           className="ny-preview-btn"
-          onClick={() => {
-            setClicked(true);
-            setEggMode(true);
-            if (stateRef.current.textFireworks.length === 0) {
-              const text = BLESS_TEXTS[Math.floor(Math.random() * BLESS_TEXTS.length)];
-              stateRef.current.spawnText?.(text);
-            }
-          }}
+          onClick={startPreview}
+          style={previewCount !== null ? { cursor: 'wait', opacity: 0.85 } : undefined}
         >
-          🎊 预览跨年彩蛋
+          {previewCount !== null ? `⏳ 倒计时 ${previewCount}...` : '🎊 预览跨年彩蛋'}
         </button>
       </div>
     </>
