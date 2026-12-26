@@ -14,26 +14,12 @@ const LUCKY = [
 
 const tpc = new Map();
 const tic = new Map();
-const CACHE_MAX = 80;
 
 let ac = null;
 let boomCount = 0;
 const buffers = { boom: [], rise: [], tick: [], bell: [] };
 let soundsLoaded = false;
 let loadingSounds = false;
-
-function closeAudio() {
-  if (ac) {
-    ac.close().catch(() => {});
-    ac = null;
-  }
-  soundsLoaded = false;
-  loadingSounds = false;
-  buffers.boom = [];
-  buffers.rise = [];
-  buffers.tick = [];
-  buffers.bell = [];
-}
 
 function audio() {
   if (typeof window === 'undefined') return null;
@@ -241,9 +227,6 @@ function textImages(text, w, h, cx, cy, cd) {
   gc.fillText(text,cx,cy); gc.fillText(text,cx,cy);
 
   const r = { sharp: sh, glow: gl };
-
-  // 🔧 缓存上限清理
-  if (tic.size >= CACHE_MAX) tic.delete(tic.keys().next().value);
   tic.set(k, r);
   return r;
 }
@@ -264,15 +247,7 @@ function textPoints(text, w, h, cx, cy, cd) {
   c.fillText(text,cx,cy);
 
   const d = c.getImageData(0,0,w,h).data;
-
-  // 🔧 采样步长按 DPR 动态调整，兼顾高分屏清晰度与性能
-  const dprNow = typeof window !== 'undefined'
-    ? Math.min(window.devicePixelRatio || 1, 2)
-    : 1;
-  const st = cd
-    ? Math.max(3, Math.round(dprNow * 2))
-    : Math.max(2, Math.round(dprNow * 1.5));
-
+  const st = cd ? 4 : 3;
   const raw = [];
   for (let y=0; y<h; y+=st)
     for (let x=0; x<w; x+=st)
@@ -285,9 +260,6 @@ function textPoints(text, w, h, cx, cy, cd) {
     const r = raw.length / lim;
     for (let i=0; i<lim; i++) pts.push(raw[Math.floor(i*r)]);
   }
-
-  // 🔧 缓存上限清理
-  if (tpc.size >= CACHE_MAX) tpc.delete(tpc.keys().next().value);
   tpc.set(k, pts);
   return pts;
 }
@@ -306,15 +278,12 @@ export default function DownloadPage() {
   const canvasRef = useRef(null);
   const contentRef = useRef(null);
   const startedRef = useRef(false);
-  // 🔧 用年份代替 boolean，支持每年跨年都触发
-  const triggeredYearRef = useRef(0);
+  const triggeredRef = useRef(false);
   const lastSecRef = useRef(-1);
   const previewRef = useRef(false);
   const previewTimers = useRef([]);
   const midnightTimers = useRef([]);
   const soundRef = useRef(true);
-  // 🔧 跨年后倒计时冻结时间戳
-  const freezeCdUntilRef = useRef(0);
 
   const S = useRef({
     bursts: [], mars: [], flashes: [], ripples: [], confetti: [],
@@ -335,9 +304,6 @@ export default function DownloadPage() {
       .then(r => r.json())
       .then(d => { if (Array.isArray(d)) setApps(d); })
       .catch(() => {});
-
-    // 🔧 卸载时释放 AudioContext
-    return () => { closeAudio(); };
   }, []);
 
   useEffect(() => { soundRef.current = soundOn; }, [soundOn]);
@@ -368,8 +334,7 @@ export default function DownloadPage() {
     midnightTimers.current.forEach(t => clearTimeout(t));
   }, []);
 
-  // 🔧 接收 year，避免闭包内 newYearNum 过期
-  const enterMidnight = (txt, year) => {
+  const enterMidnight = (txt) => {
     previewRef.current = false;
     setPreviewNum(null);
     previewTimers.current.forEach(t => clearTimeout(t));
@@ -379,14 +344,13 @@ export default function DownloadPage() {
     setEgg(true);
     setClicked(true);
     lastSecRef.current = -1;
-
     const mobile = typeof window !== 'undefined' && window.innerWidth < 640;
     S.current.dense = true;
     S.current.bgLimit = mobile ? 14 : 18;
 
     S.current.triggerEntry?.(window.innerWidth/2, window.innerHeight*0.42, true);
 
-    setBanner(txt || `🎊 ${year || newYearNum} 新年快乐！`);
+    setBanner(txt || `🎊 ${newYearNum} 新年快乐！`);
     setTimeout(() => setBanner(''), 10000);
 
     if (soundRef.current) {
@@ -406,27 +370,17 @@ export default function DownloadPage() {
     let lastR = -1;
 
     const tick = () => {
-      const now = Date.now();
-      const diff = target.getTime() - now;
-
-      // 🔧 按目标年份触发，支持多次跨年
+      const diff = target.getTime() - Date.now();
       if (diff <= 0) {
-        const targetYear = target.getFullYear();
-        if (triggeredYearRef.current !== targetYear) {
-          triggeredYearRef.current = targetYear;
-          lastSecRef.current = -1;
-          // 🔧 跨年瞬间冻结倒计时 8 秒，避免 23:59:59 → 364 天突变
-          freezeCdUntilRef.current = now + 8000;
-          setCd({ d:0, h:0, m:0, s:0 });
-          enterMidnight(`🎊 ${targetYear} 新年快乐！`, targetYear);
+        if (!triggeredRef.current) {
+          triggeredRef.current = true;
+          enterMidnight(`🎊 ${newYearNum} 新年快乐！`);
         }
-        // 重置为下一年元旦，继续计算（不 return）
         target = getTarget();
+        return;
       }
-
-      const s = Math.max(0, Math.floor((target.getTime() - Date.now())/1000));
-      const frozen = Date.now() < freezeCdUntilRef.current;
-      if (!frozen && s !== lastR) {
+      const s = Math.floor(diff/1000);
+      if (s !== lastR) {
         lastR = s;
         setCd({
           d: Math.floor(s/86400),
@@ -435,23 +389,17 @@ export default function DownloadPage() {
           s: s%60,
         });
       }
-
-      // 最后 10 秒倒数（仅当目标年尚未触发）
-      if (triggeredYearRef.current !== target.getFullYear() && !previewRef.current) {
-        const diff2 = target.getTime() - Date.now();
-        if (diff2 <= 10000 && diff2 > 0) {
-          const sec = Math.ceil(diff2/1000);
-          if (sec >= 1 && sec <= 10 && sec !== lastSecRef.current) {
-            lastSecRef.current = sec;
-            S.current.dense = true;
-            S.current.bgLimit = Math.max(S.current.bgLimit, 6);
-            S.current.spawnCount?.(String(sec));
-            if (soundRef.current) sTick();
-          }
+      if (diff <= 10000 && diff > 0 && !previewRef.current) {
+        const sec = Math.ceil(diff/1000);
+        if (sec >= 1 && sec <= 10 && sec !== lastSecRef.current) {
+          lastSecRef.current = sec;
+          S.current.dense = true;
+          S.current.bgLimit = Math.max(S.current.bgLimit, 6);
+          S.current.spawnCount?.(String(sec));
+          if (soundRef.current) sTick();
         }
       }
     };
-
     tick();
     const id = setInterval(tick, 200);
     return () => clearInterval(id);
@@ -515,7 +463,7 @@ export default function DownloadPage() {
       if (!previewRef.current) return;
       previewRef.current = false;
       setPreviewNum(null);
-      enterMidnight(`🎊 ${newYearNum} 新年快乐！`, newYearNum);
+      enterMidnight(`🎊 ${newYearNum} 新年快乐！`);
     }, 10000);
     previewTimers.current.push(end);
   };
@@ -547,15 +495,6 @@ export default function DownloadPage() {
     S.current.nextBg = performance.now() + 300;
     const ease = t => 1 - Math.pow(1-t, 3);
     const isMobile = () => W < 640;
-
-    // 🔧 粒子上限保护
-    const MAX_PARTICLES = 800;
-    const trimParticles = () => {
-      const total = S.current.bursts.length;
-      if (total > MAX_PARTICLES) {
-        S.current.bursts.splice(0, total - MAX_PARTICLES);
-      }
-    };
 
     const mkMain = (x, y) => {
       const arr = [];
@@ -675,11 +614,7 @@ export default function DownloadPage() {
       );
     };
 
-    // 🔧 防止 flyIn 重复播放（预览/跨年时不再重播入场动画）
     const flyIn = (el, lx, ly) => {
-      if (el.dataset.fwShown === '1') return;
-      el.dataset.fwShown = '1';
-
       const r = el.getBoundingClientRect();
       const dx = lx - (r.left + r.width/2);
       const dy = ly - (r.top + r.height/2);
@@ -782,7 +717,6 @@ export default function DownloadPage() {
 
       S.current.flashes.push({ x:cx, y:cy, color:'#FFF', bornAt:performance.now(), life:0.55, size:90 });
       S.current.bursts.push(...mkMain(cx, cy));
-      trimParticles();
 
       if (force) {
         S.current.dense = true;
@@ -835,7 +769,6 @@ export default function DownloadPage() {
         S.current.bursts.push(...mkBg(ex, ey, kind));
         S.current.flashes.push({ x: ex, y: ey, color: '#FFF7D6', bornAt: now, life: 0.6, size: 140 });
       }
-      trimParticles();
       S.current.flashes.push({ x: cx, y: cy, color: '#FFF7D6', bornAt: now, life: 1.0, size: 320 });
 
       S.current.ripples.push({ x:cx, y:cy, color:'#FFE8A3', bornAt:now, life:1.8, maxR:Math.max(W,H)*0.55 });
@@ -906,11 +839,6 @@ export default function DownloadPage() {
     S.current.triggerEntry = triggerEntry;
     S.current.ready = true;
 
-    // 🔧 1 月 1 日自动入口：之前 startedRef 被设 true 但从未 flyIn，导致内容不可见
-    if (startedRef.current) {
-      triggerEntry(W/2, H*0.42, true);
-    }
-
     const onDown = (e) => {
       audio();
       const r = cv.getBoundingClientRect();
@@ -924,7 +852,6 @@ export default function DownloadPage() {
       }
       if (previewRef.current) {
         S.current.bursts.push(...mkMain(x, y));
-        trimParticles();
         S.current.flashes.push({ x, y, color:'#FFF', bornAt:performance.now(), life:0.4, size:70 });
       }
     };
@@ -1376,7 +1303,7 @@ export default function DownloadPage() {
         .ny-title{font-size:clamp(2rem,6.4vw,4rem);line-height:1.15;margin-top:18px;background:linear-gradient(100deg,#FFE8A3,#FFB7C5,#7CC4FF,#FFD700);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:nyT 6s linear infinite}
         @keyframes nyT{0%{background-position:0% 50%}100%{background-position:300% 50%}}
         .ny-card{position:relative;padding:30px;border-radius:28px;background:linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,.03));border:1px solid rgba(255,225,150,.28);box-shadow:0 12px 50px rgba(0,0,0,.35), inset 0 1px 1px rgba(255,255,255,.4);backdrop-filter:blur(10px) saturate(140%);-webkit-backdrop-filter:blur(10px) saturate(140%);overflow:hidden}
-        .ny-gold-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:14px 32px;border-radius:999px;border:1px solid rgba(255,230,160,.7);background:linear-gradient(120deg,#FFD86B,#FF8A8A,#FFB7C5,#FFD86B);background-size:260% 100%;color:#241634;font-weight:800;box-shadow:0 8px 28px rgba(255,170,90,.38),inset 0 1px 1px rgba(255,255,255,.8);animation:nyB 3.5s linear infinite;cursor:pointer}
+        .ny-gold-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:14px 32px;border-radius:999px;border:1px solid rgba(255,230,160,.7);background:linear-gradient(120deg,#FFD86B,#FF8A8A,#FFB7C5,#FFD86B);background-size:260% 100%;color:#241634;font-weight:800;box-shadow:0 8px 28px rgba(255,170,90,.38),inset 0 1px 1px rgba(255,255,255,.8);animation:nyB 3.5s linear infinite}
         @keyframes nyB{0%{background-position:0% 50%}100%{background-position:260% 50%}}
         .ny-banner{position:fixed;top:calc(24px + env(safe-area-inset-top, 0px));left:50%;transform:translateX(-50%);z-index:999;padding:10px 20px;border-radius:999px;background:rgba(20,14,45,.88);border:1px solid rgba(255,220,140,.5);color:#FFE8A3;font-weight:700;font-size:.95rem;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 8px 30px rgba(255,200,90,.25);max-width:calc(100vw - 32px);text-align:center}
         .ny-prev{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom, 0px));z-index:1000;padding:10px 16px;border-radius:999px;background:rgba(20,14,45,.72);border:1px solid rgba(255,220,140,.45);color:#FFE8A3;font-size:.85rem;cursor:pointer;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:transform .15s ease}
@@ -1426,83 +1353,76 @@ export default function DownloadPage() {
             <h1 className="ny-title">
               {celebrating ? `🎊 ${newYearNum} 新年快乐 · Happy New Year` : '软件下载 · 跨年夜'}
             </h1>
-
-            {!celebrating && (
-              <div className="glass" style={{ display:'inline-flex',gap:10,padding:'14px 26px',borderRadius:20,marginTop:18,fontSize:'1.5rem',fontWeight:800,color:'#FFF' }}>
-                <span>{cd.d}天</span>
-                <span>{pad(cd.h)}:{pad(cd.m)}:{pad(cd.s)}</span>
-              </div>
-            )}
-
-            {previewNum != null && (
-              <div style={{ fontSize:'clamp(4rem,18vw,9rem)',fontWeight:900,color:'#FFD700',lineHeight:1,marginTop:10,textShadow:'0 0 30px rgba(255,200,80,.6)' }}>
-                {previewNum}
-              </div>
-            )}
-
-            <div style={{ marginTop:24, display:'flex', gap:12, justifyContent:'center', flexWrap:'wrap' }}>
-              <button className="ny-gold-btn" onClick={startPreview}>
-                🎆 预览跨年烟花
-              </button>
-              <button
-                onClick={() => setSoundOn(v => !v)}
-                className="glass"
-                style={{ padding:'14px 22px', borderRadius:999, color:'#FFE8A3', cursor:'pointer', border:'1px solid rgba(255,220,140,.4)' }}
-              >
-                {soundOn ? '🔊 音效开' : '🔇 音效关'}
-              </button>
-            </div>
+            <p style={{ opacity:.84,color:'#D9E3FF',marginTop:10 }}>
+              {isJan1 ? '新的一年，新的资源，新的开始' : '23:59:50 开始 10 秒倒数，零点烟花齐射'}
+            </p>
           </div>
 
-          {/* 🔽 下面下载卡片部分请按你原有 JSX 保留/替换，这里给出一个参考结构 */}
-          <div data-fw className="ny-card" style={{ marginTop:24 }}>
-            <div style={{ fontSize:'1.1rem', fontWeight:800, color:'#FFE8A3', marginBottom:14 }}>
-              📦 最新资源
-            </div>
-            {latest ? (
-              <div style={{ display:'flex', flexDirection:'column', gap:12 }}>
-                <div style={{ fontSize:'1.05rem', fontWeight:700, color:'#EAF2FF' }}>
-                  {latest.title || latest.name || '最新资源'}
+          <div data-fw style={{ display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(64px,1fr))',gap:10,maxWidth:560,margin:'0 auto' }}>
+            {([['DAYS 天',cd.d],['HOURS 时',cd.h],['MINS 分',cd.m],['SECS 秒',cd.s]]).map(([l,v]) => (
+              <div key={l} className="glass" style={{ padding:'14px 6px',borderRadius:18 }}>
+                <div style={{ fontSize:'1.7rem',fontWeight:800,color:'#FFE8A3',fontVariantNumeric:'tabular-nums' }}>
+                  {pad(v)}
                 </div>
-                {latest.description && (
-                  <div style={{ color:'#B9C4E6', fontSize:'.92rem', lineHeight:1.6 }}>
-                    {latest.description}
+                <div style={{ fontSize:'.7rem',opacity:.7,marginTop:4,letterSpacing:1 }}>{l}</div>
+              </div>
+            ))}
+          </div>
+
+          <div data-fw className="ny-card" style={{ marginTop:24,textAlign:'center' }}>
+            {latest ? (
+              <>
+                <div style={{ display:'flex',justifyContent:'center',alignItems:'center',gap:12,flexWrap:'wrap' }}>
+                  <h2 style={{ fontSize:'1.5rem',margin:0,color:'#F3F6FF' }}>📱 {latest.name}</h2>
+                  <span className="glass" style={{ padding:'4px 12px',borderRadius:999,color:'#7CC4FF',fontSize:'.84rem' }}>
+                    {latest.version}
+                  </span>
+                </div>
+                <p style={{ marginTop:12,color:'#DCE5FF',opacity:.86 }}>
+                  {latest.description || 'Glass Hub 安卓客户端'}
+                </p>
+                <div style={{ marginTop:22,display:'inline-flex',gap:12,flexWrap:'wrap',justifyContent:'center' }}>
+                  <a href={latest.download_url} className="ny-gold-btn">⬇️ 立即下载 APK</a>
+                </div>
+                {latest.changelog && (
+                  <div style={{ marginTop:20,padding:16,borderRadius:16,background:'rgba(255,255,255,.06)',border:'1px solid rgba(255,255,255,.12)',whiteSpace:'pre-wrap',color:'#E6ECFF',textAlign:'left' }}>
+                    <strong style={{ color:'#FFE8A3' }}>🎉 更新日志</strong>{'\n'}{latest.changelog}
                   </div>
                 )}
-                <a
-                  href={latest.downloadUrl || latest.url || '#'}
-                  className="ny-gold-btn"
-                  style={{ alignSelf:'flex-start', marginTop:6 }}
-                >
-                  ⬇️ 立即下载
-                </a>
-              </div>
+              </>
             ) : (
-              <div style={{ color:'#B9C4E6', fontSize:'.92rem' }}>暂无资源，敬请期待。</div>
+              <>
+                <h2 style={{ color:'#F3F6FF' }}>📱 客户端即将发布</h2>
+                <p style={{ marginTop:10,color:'#DCE5FF',opacity:.85 }}>
+                  后台发布版本后这里会出现下载按钮
+                </p>
+              </>
             )}
           </div>
-
-          {apps.length > 1 && (
-            <div data-fw className="ny-card" style={{ marginTop:16 }}>
-              <div style={{ fontSize:'1.1rem', fontWeight:800, color:'#FFE8A3', marginBottom:14 }}>
-                📚 更多资源
-              </div>
-              <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
-                {apps.slice(1).map((a, i) => (
-                  <a
-                    key={i}
-                    href={a.downloadUrl || a.url || '#'}
-                    className="glass"
-                    style={{ padding:'12px 16px', borderRadius:14, color:'#E8ECFF', textDecoration:'none', display:'flex', justifyContent:'space-between', alignItems:'center' }}
-                  >
-                    <span>{a.title || a.name || '资源'}</span>
-                    <span style={{ color:'#FFE8A3' }}>下载 →</span>
-                  </a>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
+
+        <button
+          className="ny-prev"
+          onClick={() => startPreview()}
+          style={previewNum!==null ? { cursor:'wait', opacity:.85 } : undefined}
+        >
+          {previewNum!==null ? `⏳ 倒计时 ${previewNum}...` : '🎊 预览 10 秒跨年 + 彩蛋烟花'}
+        </button>
+
+        <button
+          className="ny-snd"
+          onClick={() => {
+            const n = !soundOn;
+            setSoundOn(n);
+            if (n) {
+              audio();
+              loadSounds();
+              sTick();
+            }
+          }}
+        >
+          {soundOn ? '🔊 音效开' : '🔇 音效关'}
+        </button>
       </div>
     </>
   );
