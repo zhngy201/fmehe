@@ -4,967 +4,418 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 
 const PALETTE = ['#FFD700','#FF3B5C','#FF7AB8','#4FD8FF','#B77CFF','#FFF08A','#FF9F43','#5CFFB8'];
-const LUCKY_SIGNS = [
-  '🧧 新年第一签：资源满满，下载不卡',
-  '🎉 新年第一签：文章篇篇爆，文件秒秒传',
-  '✨ 新年第一签：代码不报错，部署一次绿',
-  '🌟 新年第一签：所愿皆所得，所行化坦途',
-  '🔥 新年第一签：流量滚滚来，服务器稳如狗',
-  '🍀 新年第一签：bug 全清空，好运拉满格',
-];
-const BLESS_TEXTS = ['新年快乐','万事如意','心想事成','大吉大利','阖家幸福'];
+const BLESS = ['新年快乐','万事如意','心想事成','大吉大利','阖家幸福'];
+const pointCache = new Map();
+const easeOut = t => 1 - Math.pow(1 - t, 3);
 
-const FLY_END = 1.5, CROSS_END = 2.0, STABLE_END = 4.8, FADE_END = 6.5;
-const CD_FLY_END = 0.42, CD_CROSS_END = 0.60, CD_HOLD_END = 0.88, CD_FADE_END = 1.12;
-
-const textPointCache = new Map();
-const textImageCache = new Map();
-
-let audioCtx = null;
-function ensureAudio() {
-  if (typeof window === 'undefined') return null;
-  if (!audioCtx) {
-    const Ctor = window.AudioContext || window.webkitAudioContext;
-    if (!Ctor) return null;
-    audioCtx = new Ctor();
-  }
-  if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
-  return audioCtx;
-}
-function sfxTick() {
-  const ac = ensureAudio(); if (!ac) return;
-  const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
-  o.type = 'sine'; o.frequency.setValueAtTime(880, t); o.frequency.exponentialRampToValueAtTime(480, t + 0.08);
-  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.06, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.13);
-  o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + 0.14);
-}
-function sfxBoom() {
-  const ac = ensureAudio(); if (!ac) return;
-  const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
-  o.type = 'triangle'; o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.26);
-  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.11, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.4);
-  o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + 0.42);
-}
-function sfxBell() {
-  const ac = ensureAudio(); if (!ac) return;
-  const t = ac.currentTime;
-  [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
-    const o = ac.createOscillator(), g = ac.createGain();
-    o.type = 'sine'; o.frequency.setValueAtTime(f, t + i * 0.03);
-    g.gain.setValueAtTime(0.0001, t + i * 0.03); g.gain.linearRampToValueAtTime(0.055, t + 0.03 + i * 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.8);
-    o.connect(g); g.connect(ac.destination); o.start(t + i * 0.03); o.stop(t + 2);
-  });
-}
-
-function getTextImages(text, w, h, cx, cy, isCountdown) {
-  const key = `${text}|${w}|${h}|${Math.round(cx)}|${Math.round(cy)}|${isCountdown ? 'c' : 'b'}`;
-  const cached = textImageCache.get(key); if (cached) return cached;
-  const maxW = isCountdown ? Math.min(w * 0.42, 460) : Math.min(w * 0.68, 720);
-  const fs = isCountdown ? Math.min(maxW, 360) : Math.min(maxW / text.length, 122);
-  const font = `900 ${fs}px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif`;
-
-  const sharp = document.createElement('canvas');
-  sharp.width = w; sharp.height = h;
-  const sctx = sharp.getContext('2d'); if (!sctx) return null;
-  sctx.font = font; sctx.textAlign = 'center'; sctx.textBaseline = 'middle';
-  if (isCountdown) {
-    sctx.fillStyle = '#FFFFFF'; sctx.fillText(text, cx, cy);
-    sctx.fillStyle = '#FFD700'; sctx.globalAlpha = 0.65; sctx.fillText(text, cx, cy); sctx.globalAlpha = 1;
-  } else {
-    const grad = sctx.createLinearGradient(cx - fs * text.length * 0.5, cy, cx + fs * text.length * 0.5, cy);
-    grad.addColorStop(0, '#FFE8A3'); grad.addColorStop(0.3, '#FFD700');
-    grad.addColorStop(0.65, '#FF7AB8'); grad.addColorStop(1, '#B77CFF');
-    sctx.fillStyle = grad; sctx.fillText(text, cx, cy);
-  }
-
-  const glow = document.createElement('canvas');
-  glow.width = w; glow.height = h;
-  const gctx = glow.getContext('2d'); if (!gctx) return null;
-  gctx.font = font; gctx.textAlign = 'center'; gctx.textBaseline = 'middle';
-  gctx.shadowColor = isCountdown ? '#FF8A00' : '#FFB700';
-  gctx.shadowBlur = fs * (isCountdown ? 0.65 : 0.55);
-  gctx.fillStyle = isCountdown ? '#FF9F43' : '#FFD700';
-  gctx.fillText(text, cx, cy); gctx.fillText(text, cx, cy);
-
-  const res = { sharp, glow };
-  textImageCache.set(key, res);
-  return res;
-}
-
-function getTextPoints(text, w, h, cx, cy, isCountdown) {
-  const key = `${text}|${w}|${h}|${Math.round(cx)}|${Math.round(cy)}|${isCountdown ? 'c' : 'b'}`;
-  const cached = textPointCache.get(key); if (cached) return cached;
-  const maxW = isCountdown ? Math.min(w * 0.42, 460) : Math.min(w * 0.68, 720);
-  const fs = isCountdown ? Math.min(maxW, 360) : Math.min(maxW / text.length, 122);
-
+function samplePoints(text, w, h, cx, cy, big) {
+  const key = text + '|' + w + '|' + h + '|' + Math.round(cx) + '|' + Math.round(cy) + (big ? 'c' : 'b');
+  const hit = pointCache.get(key);
+  if (hit) return hit;
   const off = document.createElement('canvas');
   off.width = w; off.height = h;
-  const octx = off.getContext('2d'); if (!octx) return [];
-  octx.fillStyle = '#fff';
-  octx.font = `900 ${fs}px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif`;
-  octx.textAlign = 'center'; octx.textBaseline = 'middle';
-  octx.fillText(text, cx, cy);
-
-  const img = octx.getImageData(0, 0, w, h).data;
-  const step = isCountdown ? 4 : 3;
-  const raw = [];
+  const c = off.getContext('2d');
+  if (!c) return [];
+  const fs = big ? Math.min(w * 0.38, 320) : Math.min(w * 0.72 / Math.max(1, text.length), 110);
+  c.font = `900 ${fs}px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif`;
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillStyle = '#fff';
+  c.fillText(text, cx, cy);
+  const data = c.getImageData(0, 0, w, h).data;
+  const step = big ? 5 : 4;
+  const pts = [];
   for (let y = 0; y < h; y += step)
     for (let x = 0; x < w; x += step)
-      if (img[(y * w + x) * 4 + 3] > 90) raw.push({ x, y });
-
-  const limit = isCountdown ? 260 : 560;
-  let points = raw;
-  if (raw.length > limit) {
-    points = [];
-    const ratio = raw.length / limit;
-    for (let i = 0; i < limit; i++) points.push(raw[Math.floor(i * ratio)]);
+      if (data[(y * w + x) * 4 + 3] > 100) pts.push({ x, y });
+  const max = big ? 200 : 400;
+  let out = pts;
+  if (pts.length > max) {
+    out = [];
+    const r = pts.length / max;
+    for (let i = 0; i < max; i++) out.push(pts[Math.floor(i * r)]);
   }
-  textPointCache.set(key, points);
-  return points;
+  pointCache.set(key, out);
+  return out;
+}
+
+function makeBurst(x, y, kind) {
+  const arr = [];
+  const main = PALETTE[Math.floor(Math.random() * PALETTE.length)];
+  const sec = PALETTE[Math.floor(Math.random() * PALETTE.length)];
+  const add = (a, sp, color, size, decay, trail, gravity, drag) => {
+    arr.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, alpha: 1, decay, color, size, gravity, drag, trailLen: trail, trail: [] });
+  };
+  if (kind === 'heart') {
+    for (let i = 0; i < 30; i++) {
+      const t = (Math.PI * 2 * i) / 30;
+      const hx = 16 * Math.pow(Math.sin(t), 3);
+      const hy = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+      arr.push({
+        x, y, vx: hx * 0.25, vy: hy * 0.25,
+        alpha: 1, decay: 0.011 + Math.random() * 0.005,
+        color: Math.random() < 0.72 ? '#FF3B5C' : '#FF7AB8',
+        size: 1.8 + Math.random() * 0.8,
+        gravity: 0.022, drag: 0.986, trailLen: 3, trail: [],
+      });
+    }
+  } else if (kind === 'willow') {
+    for (let i = 0; i < 24; i++) {
+      const a = (Math.PI * 2 * i) / 24 + Math.random() * 0.2;
+      add(a, 2.2 + Math.random() * 1.5, Math.random() < 0.85 ? '#FFD700' : '#FFF2A6', 1.7 + Math.random() * 0.9, 0.007 + Math.random() * 0.005, 5, 0.062, 0.992);
+    }
+  } else if (kind === 'ring') {
+    for (let i = 0; i < 24; i++) {
+      const a = (Math.PI * 2 * i) / 24;
+      add(a, 4.2, i % 2 === 0 ? main : sec, 1.9 + Math.random() * 0.6, 0.014 + Math.random() * 0.004, 2, 0.024, 0.988);
+    }
+  } else if (kind === 'chrys') {
+    for (let i = 0; i < 36; i++) {
+      const a = (Math.PI * 2 * i) / 36 + Math.random() * 0.12;
+      add(a, 2.6 + Math.random() * 2.0, Math.random() < 0.65 ? main : '#fff', 1.8 + Math.random() * 0.8, 0.009 + Math.random() * 0.005, 4, 0.036, 0.986);
+    }
+  } else {
+    for (let i = 0; i < 30; i++) {
+      const a = (Math.PI * 2 * i) / 30 + Math.random() * 0.15;
+      add(a, 2.6 + Math.random() * 2.0, Math.random() < 0.7 ? main : sec, 1.9 + Math.random() * 0.8, 0.011 + Math.random() * 0.006, 3, 0.03, 0.985);
+    }
+  }
+  for (let i = 0; i < 6; i++) {
+    const a = (Math.PI * 2 * i) / 6 + Math.random() * 0.3;
+    add(a, 0.8 + Math.random() * 0.5, '#fff', 2, 0.035, 0, 0.02, 0.95);
+  }
+  return arr;
 }
 
 export default function DownloadPage() {
   const [apps, setApps] = useState([]);
-  const [clicked, setClicked] = useState(false);
+  const [cd, setCd] = useState({ d: 0, h: 0, m: 0, s: 0 });
+  const [egg, setEgg] = useState(false);
   const [celebrating, setCelebrating] = useState(false);
-  const [countdown, setCountdown] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0 });
-  const [eggBanner, setEggBanner] = useState('');
   const [isNewYearDay, setIsNewYearDay] = useState(false);
-  const [eggMode, setEggMode] = useState(false);
-  const [previewCount, setPreviewCount] = useState(null);
-  const [soundOn, setSoundOn] = useState(true);
+  const [banner, setBanner] = useState('');
+  const [previewNum, setPreviewNum] = useState(null);
 
   const canvasRef = useRef(null);
-  const contentRef = useRef(null);
-  const startedRef = useRef(false);
-  const newYearTriggeredRef = useRef(false);
-  const lastSecondFiredRef = useRef(-1);
-  const previewRunningRef = useRef(false);
-  const previewTimersRef = useRef([]);
-  const midnightTimersRef = useRef([]);
-  const soundOnRef = useRef(true);
+  const previewRunning = useRef(false);
+  const timers = useRef([]);
+  const bannerTimer = useRef(null);
+  const triggered = useRef(false);
+  const needEggShow = useRef(false);
+  const eggRef = useRef(false);
 
-  const stateRef = useRef({
-    bursts: [], mars: [], flashes: [], ripples: [], confetti: [],
-    bgFireworks: [], textFireworks: [],
-    nextBgTime: Infinity, bgLimit: 3, dense: false,
-    spawnText: null, spawnCountdown: null, spawnMidnight: null,
-    spawnPreviewBursts: null, addRipple: null, triggerEntry: null,
+  const engine = useRef({
+    bursts: [], flashes: [], texts: [], ripples: [], confetti: [],
+    nextBg: 0,
+    spawnCount: null, spawnText: null, startEggShow: null,
   });
 
-  const nowInit = new Date();
-  const newYearNum = nowInit.getMonth() === 0 && nowInit.getDate() === 1
-    ? nowInit.getFullYear() : nowInit.getFullYear() + 1;
+  const now0 = new Date();
+  const jan1Today = now0.getMonth() === 0 && now0.getDate() === 1;
+  const newYearNum = jan1Today ? now0.getFullYear() : now0.getFullYear() + 1;
 
   useEffect(() => {
     fetch('/api/apps').then(r => r.json()).then(d => { if (Array.isArray(d)) setApps(d); }).catch(() => {});
   }, []);
 
-  useEffect(() => { soundOnRef.current = soundOn; }, [soundOn]);
+  useEffect(() => { eggRef.current = egg; }, [egg]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
     const now = new Date();
-    const isJan1 = now.getMonth() === 0 && now.getDate() === 1;
-    setIsNewYearDay(isJan1);
-    if (isJan1) {
+    const jan1 = now.getMonth() === 0 && now.getDate() === 1;
+    setIsNewYearDay(jan1);
+    if (jan1) {
       setCelebrating(true);
-      setEggMode(true);
-      setClicked(true);
-      startedRef.current = true;
-      try {
-        const key = `new-year-egg-${now.getFullYear()}`;
-        if (!localStorage.getItem(key)) {
-          localStorage.setItem(key, '1');
-          const sign = LUCKY_SIGNS[Math.floor(Math.random() * LUCKY_SIGNS.length)];
-          setEggBanner(sign);
-          setTimeout(() => setEggBanner(''), 9000);
-        }
-      } catch {}
+      setEgg(true);
+      needEggShow.current = true;
     }
   }, []);
 
   useEffect(() => () => {
-    previewTimersRef.current.forEach(t => clearTimeout(t));
-    midnightTimersRef.current.forEach(t => clearTimeout(t));
+    timers.current.forEach(t => { clearTimeout(t); clearInterval(t); });
+    if (bannerTimer.current) clearTimeout(bannerTimer.current);
   }, []);
 
-  const enterMidnight = (bannerText) => {
+  const enterEgg = (bannerText) => {
     setCelebrating(true);
-    setEggMode(true);
-    setPreviewCount(null);
-    setClicked(true);
-    lastSecondFiredRef.current = -1;
-    stateRef.current.dense = true;
-    stateRef.current.bgLimit = 8;
-    if (!startedRef.current) {
-      startedRef.current = true;
-      stateRef.current.triggerEntry?.(window.innerWidth / 2, window.innerHeight * 0.42, true);
-    }
-    setEggBanner(bannerText || `🎊 ${newYearNum} 新年快乐！所愿皆所得`);
-    setTimeout(() => setEggBanner(''), 10000);
-    if (soundOnRef.current) sfxBell();
-    stateRef.current.spawnMidnight?.();
+    setEgg(true);
+    setBanner(bannerText || '🎊 新年快乐！');
+    if (bannerTimer.current) clearTimeout(bannerTimer.current);
+    bannerTimer.current = setTimeout(() => setBanner(''), 8000);
+    engine.current.startEggShow?.();
   };
 
   // 真实倒计时 + 最后 10 秒数字烟花
   useEffect(() => {
-    const getTarget = () => new Date(new Date().getFullYear() + 1, 0, 1, 0, 0, 0);
+    const getTarget = () => {
+      const n = new Date();
+      let y = n.getFullYear() + 1;
+      if (n.getMonth() === 0 && n.getDate() === 1) y = n.getFullYear() + 1;
+      return new Date(y, 0, 1, 0, 0, 0);
+    };
     let target = getTarget();
-    let lastRendered = -1;
+    let lastSec = -1;
+    let lastFired = -1;
+
     const tick = () => {
       const diff = target.getTime() - Date.now();
       if (diff <= 0) {
-        if (!newYearTriggeredRef.current) {
-          newYearTriggeredRef.current = true;
-          enterMidnight(`🎊 ${newYearNum} 新年快乐！`);
+        if (!triggered.current) {
+          triggered.current = true;
+          enterEgg(`🎊 ${target.getFullYear()} 新年快乐！`);
         }
         target = getTarget();
         return;
       }
       const s = Math.floor(diff / 1000);
-      if (s !== lastRendered) {
-        lastRendered = s;
-        setCountdown({
-          days: Math.floor(s / 86400),
-          hours: Math.floor((s % 86400) / 3600),
-          minutes: Math.floor((s % 3600) / 60),
-          seconds: s % 60,
+      if (s !== lastSec) {
+        lastSec = s;
+        setCd({
+          d: Math.floor(s / 86400),
+          h: Math.floor((s % 86400) / 3600),
+          m: Math.floor((s % 3600) / 60),
+          s: s % 60,
         });
       }
       if (diff <= 10000 && diff > 0) {
         const sec = Math.ceil(diff / 1000);
-        if (sec >= 1 && sec <= 10 && sec !== lastSecondFiredRef.current) {
-          lastSecondFiredRef.current = sec;
-          stateRef.current.dense = true;
-          stateRef.current.bgLimit = Math.max(stateRef.current.bgLimit, 6);
-          stateRef.current.spawnCountdown?.(String(sec));
-          stateRef.current.spawnPreviewBursts?.(sec);
-          stateRef.current.addRipple?.(window.innerWidth / 2, window.innerHeight * 0.36, '#FFE8A3', 180, 0.8);
-          if (soundOnRef.current) sfxTick();
+        if (sec >= 1 && sec <= 10 && sec !== lastFired) {
+          lastFired = sec;
+          engine.current.spawnCount?.(sec);
+          engine.current.nextBg = Math.min(engine.current.nextBg, performance.now() + 120);
         }
       }
     };
     tick();
-    const t = setInterval(tick, 250);
-    return () => clearInterval(t);
+    const id = setInterval(tick, 200);
+    return () => clearInterval(id);
   }, []);
 
-  // 彩蛋常驻：短间隔检查，空档就放随机祝福文字烟花
+  // 彩蛋常驻：空档就随机放祝福文字烟花
   useEffect(() => {
-    if (!eggMode) return;
+    if (!egg) return;
     let cancelled = false;
     let timer = 0;
     const tick = () => {
       if (cancelled) return;
-      if (
-        !document.hidden &&
-        !previewRunningRef.current &&
-        stateRef.current.textFireworks.length === 0
-      ) {
-        const txt = BLESS_TEXTS[Math.floor(Math.random() * BLESS_TEXTS.length)];
-        stateRef.current.spawnText?.(txt);
+      if (!document.hidden && !previewRunning.current && engine.current.texts.length === 0) {
+        engine.current.spawnText?.(BLESS[Math.floor(Math.random() * BLESS.length)]);
       }
-      timer = window.setTimeout(tick, 3200 + Math.random() * 1800);
+      timer = setTimeout(tick, 2600);
     };
-    timer = window.setTimeout(tick, 900);
+    timer = setTimeout(tick, 1200);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [eggMode]);
+  }, [egg]);
 
   const startPreview = () => {
-    if (previewRunningRef.current) return;
-    previewRunningRef.current = true;
-    previewTimersRef.current.forEach(t => clearTimeout(t)); previewTimersRef.current = [];
-    midnightTimersRef.current.forEach(t => clearTimeout(t)); midnightTimersRef.current = [];
-
-    ensureAudio();
-    setClicked(true);
+    if (previewRunning.current) return;
+    previewRunning.current = true;
+    setEgg(false);
     setCelebrating(false);
-    setEggMode(false);
-    setPreviewCount(10);
-    stateRef.current.dense = true;
-    stateRef.current.bgLimit = 6;
-    stateRef.current.triggerEntry?.(window.innerWidth / 2, window.innerHeight * 0.42, true);
+    setPreviewNum(10);
+    engine.current.spawnCount?.(10);
+    engine.current.nextBg = performance.now() + 80;
 
-    const fireNum = (n) => {
-      setPreviewCount(n);
-      stateRef.current.dense = true;
-      stateRef.current.bgLimit = 6;
-      stateRef.current.spawnCountdown?.(String(n));
-      stateRef.current.spawnPreviewBursts?.(n);
-      stateRef.current.addRipple?.(window.innerWidth / 2, window.innerHeight * 0.36, '#FFE8A3', 180, 0.8);
-      if (soundOnRef.current) sfxTick();
-    };
-
-    fireNum(10);
-    for (let i = 1; i <= 9; i++) {
-      const num = 10 - i;
-      const id = setTimeout(() => { if (previewRunningRef.current) fireNum(num); }, i * 1000);
-      previewTimersRef.current.push(id);
-    }
-    const idEnd = setTimeout(() => {
-      previewRunningRef.current = false;
-      enterMidnight(`🎊 ${newYearNum} 新年快乐！`);
-    }, 10000);
-    previewTimersRef.current.push(idEnd);
+    let n = 10;
+    const id = setInterval(() => {
+      n--;
+      if (n >= 1) {
+        setPreviewNum(n);
+        engine.current.spawnCount?.(n);
+      } else {
+        clearInterval(id);
+        setPreviewNum(null);
+        previewRunning.current = false;
+        enterEgg(`🎊 ${newYearNum} 新年快乐！`);
+      }
+    }, 1000);
+    timers.current.push(id);
   };
 
   useEffect(() => {
-    const canvas = canvasRef.current; if (!canvas) return;
-    const ctx = canvas.getContext('2d'); if (!ctx) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-    let width = 0, height = 0;
+    let W = window.innerWidth, H = window.innerHeight;
 
     const resize = () => {
-      width = window.innerWidth; height = window.innerHeight;
-      canvas.width = width * dpr; canvas.height = height * dpr;
-      canvas.style.width = width + 'px'; canvas.style.height = height + 'px';
+      W = window.innerWidth; H = window.innerHeight;
+      canvas.width = W * dpr; canvas.height = H * dpr;
+      canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      textPointCache.clear(); textImageCache.clear();
+      pointCache.clear();
     };
     resize();
     window.addEventListener('resize', resize);
 
-    stateRef.current.nextBgTime = performance.now() + 350;
-    const ease = t => 1 - Math.pow(1 - t, 3);
+    engine.current.nextBg = performance.now() + 400;
 
-    const createMainBurst = (x, y) => {
-      const arr = [];
-      const main = PALETTE[Math.floor(Math.random() * PALETTE.length)];
-      for (let i = 0; i < 24; i++) {
-        const a = (Math.PI * 2 * i) / 24 + Math.random() * 0.2;
-        const sp = 3 + Math.random() * 1.4;
-        arr.push({
-          x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 0.3,
-          alpha: 1, decay: 0.011 + Math.random() * 0.01,
-          color: Math.random() < 0.35 ? PALETTE[Math.floor(Math.random() * PALETTE.length)] : main,
-          size: 2 + Math.random() * 1.2, gravity: 0.035, drag: 0.988,
-          trailLen: 3, trail: [],
-        });
-      }
-      for (let i = 0; i < 6; i++) {
-        const a = (Math.PI * 2 * i) / 6 + Math.random() * 0.4;
-        const sp = 0.8 + Math.random() * 0.6;
-        arr.push({
-          x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
-          alpha: 1, decay: 0.035 + Math.random() * 0.015, color: '#FFFFFF',
-          size: 2, gravity: 0.02, drag: 0.95, trailLen: 0, trail: [],
-        });
-      }
-      return arr;
+    const addFire = (x, y, kind) => {
+      engine.current.bursts.push(...makeBurst(x, y, kind));
+      engine.current.flashes.push({ x, y, color: '#fff', bornAt: performance.now(), life: 0.3, size: 60 });
     };
 
-    const createBgBurst = (x, y, kind) => {
-      const main = PALETTE[Math.floor(Math.random() * PALETTE.length)];
-      const secondary = PALETTE[Math.floor(Math.random() * PALETTE.length)];
-      const arr = [];
-      if (kind === 'peony') {
-        const layers = [
-          { n: 14, sp: 4.6, size: 2.2, decay: 0.013, trail: 3 },
-          { n: 12, sp: 3.2, size: 1.8, decay: 0.014, trail: 2 },
-          { n: 10, sp: 2.0, size: 1.6, decay: 0.015, trail: 1 },
-        ];
-        layers.forEach((layer, li) => {
-          for (let i = 0; i < layer.n; i++) {
-            const a = (Math.PI * 2 * i) / layer.n + Math.random() * 0.14;
-            const sp = layer.sp * (0.92 + Math.random() * 0.16);
-            arr.push({
-              x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
-              alpha: 1, decay: layer.decay + Math.random() * 0.006,
-              color: li === 0 ? (Math.random() < 0.75 ? main : secondary) : main,
-              size: layer.size + Math.random() * 0.7, gravity: 0.03, drag: 0.984,
-              trailLen: layer.trail, trail: [],
-            });
-          }
-        });
-      } else if (kind === 'chrysanthemum') {
-        for (let i = 0; i < 28; i++) {
-          const a = (Math.PI * 2 * i) / 28 + Math.random() * 0.12;
-          const sp = 2.8 + Math.random() * 2.0;
-          arr.push({
-            x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
-            alpha: 1, decay: 0.01 + Math.random() * 0.006,
-            color: Math.random() < 0.65 ? main : '#FFFFFF',
-            size: 1.8 + Math.random() * 0.8, gravity: 0.036, drag: 0.986,
-            trailLen: 4, trail: [],
-          });
-        }
-      } else if (kind === 'willow') {
-        for (let i = 0; i < 22; i++) {
-          const a = (Math.PI * 2 * i) / 22 + Math.random() * 0.18;
-          const sp = 2.2 + Math.random() * 1.4;
-          arr.push({
-            x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 0.4,
-            alpha: 1, decay: 0.008 + Math.random() * 0.006,
-            color: Math.random() < 0.85 ? '#FFD700' : '#FFF2A6',
-            size: 1.7 + Math.random() * 0.9, gravity: 0.064, drag: 0.992,
-            trailLen: 5, trail: [],
-          });
-        }
-      } else if (kind === 'heart') {
-        for (let i = 0; i < 28; i++) {
-          const t = (Math.PI * 2 * i) / 28;
-          const hx = 16 * Math.pow(Math.sin(t), 3);
-          const hy = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
-          const sc = 0.24 + Math.random() * 0.03;
-          arr.push({
-            x, y, vx: hx * sc, vy: hy * sc,
-            alpha: 1, decay: 0.012 + Math.random() * 0.005,
-            color: Math.random() < 0.72 ? '#FF3B5C' : '#FF7AB8',
-            size: 1.8 + Math.random() * 0.8, gravity: 0.022, drag: 0.986,
-            trailLen: 3, trail: [],
-          });
-        }
-      } else {
-        for (let i = 0; i < 24; i++) {
-          const a = (Math.PI * 2 * i) / 24;
-          const sp = 4.2;
-          arr.push({
-            x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
-            alpha: 1, decay: 0.014 + Math.random() * 0.004,
-            color: i % 2 === 0 ? main : secondary,
-            size: 1.9 + Math.random() * 0.6, gravity: 0.024, drag: 0.988,
-            trailLen: 2, trail: [],
-          });
-        }
-      }
-      for (let i = 0; i < 6; i++) {
-        const a = (Math.PI * 2 * i) / 6 + Math.random() * 0.3;
-        const sp = 0.7 + Math.random() * 0.5;
-        arr.push({
-          x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
-          alpha: 1, decay: 0.032 + Math.random() * 0.015, color: '#FFFFFF',
-          size: 2, gravity: 0.02, drag: 0.95, trailLen: 0, trail: [],
-        });
-      }
-      return arr;
-    };
-
-    const pushBgFirework = (sx, sy, tx, ty, duration, kind) => {
-      stateRef.current.bgFireworks.push({
-        startX: sx, startY: sy, targetX: tx, targetY: ty,
-        riseElapsed: 0, riseDuration: duration,
-        color: PALETTE[Math.floor(Math.random() * PALETTE.length)],
-        kind, exploded: false, explodedAt: 0, particles: [], trail: [],
-        innerBurstAt: 0, innerDone: false,
-        innerColor: PALETTE[Math.floor(Math.random() * PALETTE.length)],
-      });
-    };
-
-    const triggerFlyIn = (el, landingX, landingY) => {
-      const rect = el.getBoundingClientRect();
-      const centerX = rect.left + rect.width / 2;
-      const centerY = rect.top + rect.height / 2;
-      const dx = landingX - centerX;
-      const dy = landingY - centerY;
-      el.style.willChange = 'transform, opacity';
-      el.style.transformOrigin = '50% 50%';
-      el.style.transition = 'none';
-      el.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(0.15)`;
-      el.style.opacity = '0';
-      el.style.position = 'relative';
-      el.style.zIndex = '10';
-      el.style.pointerEvents = 'auto';
-      void el.offsetHeight;
-      requestAnimationFrame(() => {
-        el.style.transition = 'transform 2s cubic-bezier(0.22, 1, 0.36, 1), opacity 1.2s ease-out';
-        el.style.transform = 'translate3d(0, 0, 0) scale(1)';
-        el.style.opacity = '1';
-      });
-      setTimeout(() => { el.style.willChange = 'auto'; el.style.zIndex = ''; }, 2100);
-    };
-
-    const spawnTextBase = (text, isCountdown) => {
-      const centerX = isCountdown ? width * 0.5 : width * (0.3 + Math.random() * 0.4);
-      const centerY = isCountdown ? height * 0.36 : height * (0.18 + Math.random() * 0.14);
-      const points = getTextPoints(text, width, height, centerX, centerY, isCountdown);
-      if (points.length === 0) return;
-
-      if (isCountdown) {
-        [[-width * 0.24, height * 0.04], [width * 0.24, height * 0.04]].forEach(([ox, oy]) => {
-          const sx = Math.max(20, Math.min(width - 20, centerX + ox));
-          pushBgFirework(sx, height + 10, sx + (Math.random() - 0.5) * 80, Math.max(70, centerY + oy),
-            0.55 + Math.random() * 0.15, Math.random() < 0.5 ? 'peony' : 'chrysanthemum');
-        });
-      } else {
-        [[-width * 0.26, -height * 0.02], [width * 0.26, -height * 0.02], [0, -height * 0.12]].forEach(([ox, oy]) => {
-          const sx = Math.max(20, Math.min(width - 20, centerX + ox));
-          pushBgFirework(sx, height + 10, sx + (Math.random() - 0.5) * 80, Math.max(70, centerY + oy),
-            0.85 + Math.random() * 0.2, 'peony');
-        });
-      }
-
-      const particles = points.map(pt => {
-        const sx = pt.x + (Math.random() - 0.5) * (isCountdown ? 40 : 60);
-        const sy = height + 20 + Math.random() * 60;
+    const spawnTextBase = (text) => {
+      const cx = W * (0.3 + Math.random() * 0.4);
+      const cy = H * (0.16 + Math.random() * 0.12);
+      const pts = samplePoints(text, W, H, cx, cy, false);
+      if (!pts.length) return;
+      const particles = pts.map(pt => {
+        const sx = pt.x + (Math.random() - 0.5) * 80;
+        const sy = H + 20 + Math.random() * 50;
         return {
           sx, sy,
-          cx: sx + (pt.x - sx) * (isCountdown ? 0.5 : 0.55) + (Math.random() - 0.5) * (isCountdown ? 40 : 90),
-          cy: height * (isCountdown ? 0.52 : 0.42) + (Math.random() - 0.5) * 60,
-          tx: pt.x, ty: pt.y, elapsed: 0,
-          duration: isCountdown ? 0.38 + Math.random() * 0.16 : 1.3 + Math.random() * 0.35,
-          delay: Math.random() * (isCountdown ? 0.06 : 0.35),
-          color: isCountdown
-            ? (Math.random() < 0.65 ? '#FFFFFF' : '#FFD700')
-            : (Math.random() < 0.55 ? '#FFE8A3' : PALETTE[Math.floor(Math.random() * PALETTE.length)]),
-          size: isCountdown ? 1.9 + Math.random() * 0.9 : 1.5 + Math.random() * 0.9,
-          trail: [], trailLen: isCountdown ? 4 : 5 + Math.floor(Math.random() * 4),
+          cx: sx + (pt.x - sx) * 0.55 + (Math.random() - 0.5) * 80,
+          cy: H * 0.4 + (Math.random() - 0.5) * 50,
+          tx: pt.x, ty: pt.y,
+          t: 0, delay: Math.random() * 0.25, dur: 1.2 + Math.random() * 0.3,
+          color: Math.random() < 0.6 ? '#FFE8A3' : PALETTE[Math.floor(Math.random() * PALETTE.length)],
+          size: 1.4 + Math.random() * 0.9,
+          trail: [], trailLen: 5,
         };
       });
-
-      const sparks = [];
-      if (!isCountdown) {
-        for (let i = 0; i < 140; i++) {
-          const p = points[Math.floor(Math.random() * points.length)];
-          sparks.push({
-            baseX: p.x, baseY: p.y,
-            phase: Math.random() * Math.PI * 2,
-            color: Math.random() < 0.55 ? '#FFE8A3' : PALETTE[Math.floor(Math.random() * PALETTE.length)],
-            size: 1.1 + Math.random() * 1.1,
-            speed: 0.45 + Math.random() * 0.35,
-          });
-        }
-      }
-
-      stateRef.current.textFireworks.length = 0;
-      stateRef.current.textFireworks.push({
-        particles, starDusts: [], fadeParticles: [], sparks,
-        fadeInit: false, lastAmbientAt: 0, bornAt: performance.now(),
-        text, centerX, centerY, isCountdown,
+      engine.current.texts = [{ particles, bornAt: performance.now(), text, cx, cy, isCount: false }];
+      [[-W * 0.24, -H * 0.02], [W * 0.24, -H * 0.02], [0, -H * 0.12]].forEach(([ox, oy]) => {
+        addFire(Math.max(30, Math.min(W - 30, cx + ox)), Math.max(70, cy + oy), 'peony');
       });
-      stateRef.current.flashes.push({
-        x: centerX, y: height * (isCountdown ? 0.45 : 0.55),
-        color: '#FFFFFF', bornAt: performance.now(),
-        life: isCountdown ? 0.45 : 0.9, size: isCountdown ? 90 : 130,
-      });
-      stateRef.current.nextBgTime = performance.now() + (isCountdown ? 220 : 800);
-      if (isCountdown) {
-        stateRef.current.dense = true;
-        stateRef.current.bgLimit = Math.max(stateRef.current.bgLimit, 6);
-      }
+      engine.current.nextBg = performance.now() + 600;
     };
 
-    const spawnBgFirework = () => {
-      if (stateRef.current.bgFireworks.length >= stateRef.current.bgLimit) return;
-      const kinds = ['peony', 'chrysanthemum', 'willow', 'ring', 'heart'];
-      const kind = kinds[Math.floor(Math.random() * kinds.length)];
-      const startX = width * (0.12 + Math.random() * 0.76);
-      pushBgFirework(
-        startX, height + 10,
-        startX + (Math.random() - 0.5) * 180,
-        height * (0.14 + Math.random() * 0.26),
-        0.65 + Math.random() * 0.3, kind
-      );
-    };
-
-    const addRipple = (x, y, color, maxR, life) => {
-      stateRef.current.ripples.push({ x, y, color, bornAt: performance.now(), life, maxR });
-    };
-
-    const spawnPreviewBursts = (num) => {
-      stateRef.current.dense = true;
-      stateRef.current.bgLimit = 6;
-      for (let k = 0; k < 2; k++) {
-        const sx = width * (0.2 + Math.random() * 0.6);
-        const tx = sx + (Math.random() - 0.5) * 120;
-        const ty = height * (0.14 + Math.random() * 0.22);
-        pushBgFirework(
-          sx, height + 10, tx, ty,
-          0.55 + Math.random() * 0.15,
-          k === 0 ? 'peony' : (Math.random() < 0.5 ? 'chrysanthemum' : 'heart')
-        );
-      }
-      stateRef.current.nextBgTime = performance.now() + 120;
-    };
-
-    const triggerEntry = (cx, cy, force) => {
-      if (!force && startedRef.current) return;
-      startedRef.current = true;
-      stateRef.current.flashes.push({
-        x: cx, y: cy, color: '#FFFFFF', bornAt: performance.now(), life: 0.55, size: 90,
+    const spawnCountBase = (num) => {
+      const cx = W * 0.5, cy = H * 0.34;
+      const text = String(num);
+      const pts = samplePoints(text, W, H, cx, cy, true);
+      if (!pts.length) return;
+      const particles = pts.map(pt => {
+        const sx = pt.x + (Math.random() - 0.5) * 50;
+        const sy = H + 20 + Math.random() * 50;
+        return {
+          sx, sy,
+          cx: sx + (pt.x - sx) * 0.5 + (Math.random() - 0.5) * 40,
+          cy: H * 0.5 + (Math.random() - 0.5) * 40,
+          tx: pt.x, ty: pt.y,
+          t: 0, delay: Math.random() * 0.05, dur: 0.32 + Math.random() * 0.12,
+          color: Math.random() < 0.65 ? '#FFFFFF' : '#FFD700',
+          size: 1.8 + Math.random() * 0.8,
+          trail: [], trailLen: 4,
+        };
       });
-      stateRef.current.bursts.push(...createMainBurst(cx, cy));
-      if (force) {
-        stateRef.current.dense = true;
-        stateRef.current.bgLimit = 6;
-        for (let k = 0; k < 3; k++) {
-          const sx = width * (0.25 + k * 0.25 + (Math.random() - 0.5) * 0.08);
-          pushBgFirework(sx, height + 10, sx + (Math.random() - 0.5) * 100,
-            height * (0.2 + Math.random() * 0.12), 0.55 + Math.random() * 0.15,
-            k === 1 ? 'heart' : (k === 0 ? 'peony' : 'chrysanthemum'));
-        }
-      }
-      const els = Array.from(contentRef.current?.querySelectorAll('[data-fw]') || []);
-      const n = Math.max(1, els.length);
-      els.forEach((el, i) => {
-        const angle = (Math.PI * 2 * i) / n + (Math.random() - 0.5) * 0.12;
-        const dist = 100 + Math.random() * 90;
-        const lx = Math.max(30, Math.min(width - 30, cx + Math.cos(angle) * dist));
-        const ly = Math.max(40, Math.min(height - 40, cy + Math.sin(angle) * dist));
-        stateRef.current.mars.push({
-          sx: cx + (Math.random() - 0.5) * 10, sy: cy + (Math.random() - 0.5) * 10,
-          cx: (cx + lx) / 2 + (Math.random() - 0.5) * 24,
-          cy: (cy + ly) / 2 - 16 - Math.random() * 20,
-          tx: lx, ty: ly, elapsed: 0, duration: 1.1 + Math.random() * 0.3, delay: i * 0.04,
-          color: PALETTE[Math.floor(Math.random() * PALETTE.length)],
-          size: 5, trail: [], targetEl: el, isMain: true, blockIndex: i,
-        });
+      engine.current.texts = [{ particles, bornAt: performance.now(), text, cx, cy, isCount: true }];
+      [[-W * 0.24, H * 0.02], [W * 0.24, H * 0.02]].forEach(([ox, oy]) => {
+        addFire(Math.max(30, Math.min(W - 30, cx + ox)), Math.max(70, cy + oy), Math.random() < 0.5 ? 'peony' : 'chrys');
       });
-      stateRef.current.nextBgTime = performance.now() + 120;
+      engine.current.ripples.push({ x: cx, y: cy, color: '#FFE8A3', bornAt: performance.now(), life: 0.7, maxR: 160 });
+      engine.current.nextBg = performance.now() + 150;
     };
 
-    const spawnMidnightShow = () => {
-      stateRef.current.dense = true;
-      stateRef.current.bgLimit = 9;
-      const baseNow = performance.now();
-      stateRef.current.nextBgTime = baseNow + 20;
-      const cx = width / 2, cy = height * 0.36;
+    const startEggShow = () => {
+      const now = performance.now();
+      const cx = W / 2, cy = H * 0.34;
+      engine.current.ripples.push({ x: cx, y: cy, color: '#FFE8A3', bornAt: now, life: 1.8, maxR: Math.max(W, H) * 0.55 });
+      engine.current.flashes.push({ x: cx, y: cy, color: '#FFF7D6', bornAt: now, life: 1.0, size: 260 });
 
-      addRipple(cx, cy, '#FFE8A3', Math.max(width, height) * 0.55, 1.8);
-      setTimeout(() => addRipple(cx, cy, '#FFB7C5', Math.max(width, height) * 0.45, 1.6), 180);
-      stateRef.current.flashes.push({
-        x: cx, y: cy, color: '#FFF7D6', bornAt: baseNow, life: 1.2, size: 260,
-      });
-
-      for (let i = 0; i < 160; i++) {
-        stateRef.current.confetti.push({
-          x: Math.random() * width, y: -20 - Math.random() * height * 0.3,
-          vx: (Math.random() - 0.5) * 30, vy: 40 + Math.random() * 90,
-          size: 2 + Math.random() * 4, rot: Math.random() * Math.PI * 2,
-          vr: (Math.random() - 0.5) * 6,
-          color: Math.random() < 0.5 ? PALETTE[Math.floor(Math.random() * PALETTE.length)] : '#FFE8A3',
-          life: 5 + Math.random() * 4, bornAt: baseNow, sway: Math.random() * Math.PI * 2,
-        });
-      }
-
-      midnightTimersRef.current.forEach(t => clearTimeout(t));
-      const timers = [];
-
-      const salvo = [
-        { x: 0.2, kind: 'willow', delay: 0 },
-        { x: 0.5, kind: 'peony', delay: 70 },
-        { x: 0.8, kind: 'willow', delay: 140 },
-        { x: 0.35, kind: 'chrysanthemum', delay: 210 },
-        { x: 0.65, kind: 'heart', delay: 300 },
-        { x: 0.5, kind: 'ring', delay: 400 },
-        { x: 0.15, kind: 'peony', delay: 520 },
-        { x: 0.85, kind: 'chrysanthemum', delay: 600 },
+      const shots = [
+        [0.2, 'willow', 0], [0.5, 'peony', 60], [0.8, 'willow', 120],
+        [0.35, 'chrys', 180], [0.65, 'heart', 260], [0.5, 'ring', 340],
       ];
-      salvo.forEach(it => {
-        timers.push(setTimeout(() => {
-          const sx = width * it.x;
-          pushBgFirework(sx, height + 10, sx + (Math.random() - 0.5) * 160,
-            height * (0.16 + Math.random() * 0.2), 0.65 + Math.random() * 0.22, it.kind);
-          if (soundOnRef.current) sfxBoom();
-        }, it.delay));
+      shots.forEach(([px, kind, delay]) => {
+        const id = setTimeout(() => {
+          addFire(W * px, H * (0.18 + Math.random() * 0.16), kind);
+        }, delay);
+        timers.current.push(id);
       });
 
-      timers.push(setTimeout(() => spawnTextBase('新年快乐', false), 900));
-
-      for (let i = 0; i < 22; i++) {
-        timers.push(setTimeout(() => {
-          if (stateRef.current.bgFireworks.length < stateRef.current.bgLimit) {
-            spawnBgFirework();
-            if (soundOnRef.current) sfxBoom();
-          }
-        }, 900 + i * 420));
+      for (let i = 0; i < 120; i++) {
+        engine.current.confetti.push({
+          x: Math.random() * W, y: -20 - Math.random() * H * 0.3,
+          vx: (Math.random() - 0.5) * 30, vy: 50 + Math.random() * 90,
+          size: 2 + Math.random() * 4, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 6,
+          color: PALETTE[Math.floor(Math.random() * PALETTE.length)],
+          life: 5 + Math.random() * 4, bornAt: now,
+        });
       }
 
-      timers.push(setTimeout(() => {
-        stateRef.current.dense = false;
-        stateRef.current.bgLimit = 4;
-        stateRef.current.nextBgTime = performance.now() + 400;
-      }, 22000));
-      midnightTimersRef.current = timers;
+      const id = setTimeout(() => spawnTextBase('新年快乐'), 700);
+      timers.current.push(id);
+      engine.current.nextBg = performance.now() + 50;
     };
 
-    stateRef.current.spawnText = t => spawnTextBase(t, false);
-    stateRef.current.spawnCountdown = n => spawnTextBase(n, true);
-    stateRef.current.spawnMidnight = spawnMidnightShow;
-    stateRef.current.spawnPreviewBursts = spawnPreviewBursts;
-    stateRef.current.addRipple = addRipple;
-    stateRef.current.triggerEntry = triggerEntry;
+    engine.current.spawnText = spawnTextBase;
+    engine.current.spawnCount = spawnCountBase;
+    engine.current.startEggShow = startEggShow;
 
-    const onDown = e => {
-      ensureAudio();
-      if (startedRef.current) return;
-      setClicked(true);
-      const rect = canvas.getBoundingClientRect();
-      triggerEntry(e.clientX - rect.left, e.clientY - rect.top);
+    if (needEggShow.current) {
+      needEggShow.current = false;
+      setTimeout(() => startEggShow(), 500);
+    }
+
+    const onDown = (e) => {
+      if (e.target.closest('button') || e.target.closest('a')) return;
+      addFire(e.clientX, e.clientY, 'peony');
     };
     window.addEventListener('pointerdown', onDown);
 
-    let raf = 0, stopped = false, lastTime = performance.now();
+    let raf = 0, stopped = false, last = performance.now();
 
-    const loop = now => {
+    const loop = (now) => {
       if (stopped) return;
-      if (document.hidden) { lastTime = now; raf = requestAnimationFrame(loop); return; }
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
-      lastTime = now;
+      if (document.hidden) { last = now; raf = requestAnimationFrame(loop); return; }
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
 
-      ctx.clearRect(0, 0, width, height);
+      ctx.clearRect(0, 0, W, H);
       ctx.globalCompositeOperation = 'lighter';
 
-      if (now >= stateRef.current.nextBgTime) {
-        spawnBgFirework();
-        stateRef.current.nextBgTime =
-          now + (stateRef.current.dense ? 240 : 680) + Math.random() * (stateRef.current.dense ? 220 : 480);
+      // 自动背景烟花
+      if (now >= engine.current.nextBg) {
+        const fast = eggRef.current || previewRunning.current;
+        const kinds = ['peony', 'chrys', 'willow', 'ring', 'heart'];
+        addFire(
+          W * (0.15 + Math.random() * 0.7),
+          H * (0.14 + Math.random() * 0.28),
+          kinds[Math.floor(Math.random() * kinds.length)]
+        );
+        engine.current.nextBg = now + (fast ? 260 : 850) + Math.random() * (fast ? 180 : 450);
       }
 
-      for (let i = stateRef.current.ripples.length - 1; i >= 0; i--) {
-        const rp = stateRef.current.ripples[i];
-        const age = (now - rp.bornAt) / 1000;
-        if (age > rp.life) { stateRef.current.ripples.splice(i, 1); continue; }
-        const t = age / rp.life;
-        ctx.globalAlpha = (1 - t) * 0.7;
-        ctx.strokeStyle = rp.color;
-        ctx.lineWidth = 3 * (1 - t) + 0.6;
+      // flashes
+      for (let i = engine.current.flashes.length - 1; i >= 0; i--) {
+        const f = engine.current.flashes[i];
+        const age = (now - f.bornAt) / 1000;
+        if (age > f.life) { engine.current.flashes.splice(i, 1); continue; }
+        const p = age / f.life;
+        ctx.globalAlpha = (1 - p) * 0.35;
+        ctx.fillStyle = f.color;
         ctx.beginPath();
-        ctx.arc(rp.x, rp.y, rp.maxR * ease(t), 0, Math.PI * 2);
+        ctx.arc(f.x, f.y, f.size * (0.3 + p * 1.2), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // ripples
+      for (let i = engine.current.ripples.length - 1; i >= 0; i--) {
+        const rp = engine.current.ripples[i];
+        const age = (now - rp.bornAt) / 1000;
+        if (age > rp.life) { engine.current.ripples.splice(i, 1); continue; }
+        const t = age / rp.life;
+        ctx.globalAlpha = (1 - t) * 0.6;
+        ctx.strokeStyle = rp.color;
+        ctx.lineWidth = 3 * (1 - t) + 0.8;
+        ctx.beginPath();
+        ctx.arc(rp.x, rp.y, rp.maxR * easeOut(t), 0, Math.PI * 2);
         ctx.stroke();
       }
 
-      for (let i = stateRef.current.bgFireworks.length - 1; i >= 0; i--) {
-        const fw = stateRef.current.bgFireworks[i];
-        if (!fw.exploded) {
-          fw.riseElapsed += dt;
-          const t = Math.min(1, fw.riseElapsed / fw.riseDuration);
-          const e = ease(t);
-          const x = fw.startX + (fw.targetX - fw.startX) * e;
-          const y = fw.startY + (fw.targetY - fw.startY) * e;
-          fw.trail.push({ x, y });
-          if (fw.trail.length > 5) fw.trail.shift();
-          ctx.globalAlpha = 0.95;
-          ctx.strokeStyle = fw.color;
-          ctx.lineWidth = 2.2;
-          ctx.lineCap = 'round';
-          if (fw.trail.length > 1) {
-            ctx.beginPath();
-            ctx.moveTo(fw.trail[0].x, fw.trail[0].y);
-            for (let j = 1; j < fw.trail.length; j++) ctx.lineTo(fw.trail[j].x, fw.trail[j].y);
-            ctx.stroke();
-          }
-          ctx.globalAlpha = 1;
-          ctx.fillStyle = '#FFF8DC';
-          ctx.beginPath();
-          ctx.arc(x, y, 2.6, 0, Math.PI * 2);
-          ctx.fill();
-          if (t >= 1) {
-            fw.exploded = true;
-            fw.explodedAt = now;
-            fw.innerBurstAt = now + 300;
-            fw.particles = createBgBurst(fw.targetX, fw.targetY, fw.kind);
-            stateRef.current.flashes.push({
-              x: fw.targetX, y: fw.targetY, color: fw.color, bornAt: now, life: 0.4, size: 70,
-            });
-            if (soundOnRef.current) sfxBoom();
-          }
-        } else {
-          const age = (now - fw.explodedAt) / 1000;
-          if (age > 1.6) { stateRef.current.bgFireworks.splice(i, 1); continue; }
-          if (!fw.innerDone && now >= fw.innerBurstAt) {
-            fw.innerDone = true;
-            for (let k = 0; k < 10; k++) {
-              const a = (Math.PI * 2 * k) / 10 + Math.random() * 0.2;
-              const sp = 1.4 + Math.random() * 1.2;
-              fw.particles.push({
-                x: fw.targetX, y: fw.targetY,
-                vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
-                alpha: 1, decay: 0.022 + Math.random() * 0.01,
-                color: fw.innerColor, size: 1.8 + Math.random() * 0.7,
-                gravity: 0.025, drag: 0.97, trailLen: 2, trail: [],
-              });
-            }
-          }
-          for (const p of fw.particles) {
-            if (p.alpha <= 0) continue;
-            p.vy += p.gravity;
-            p.vx *= p.drag;
-            p.vy *= p.drag;
-            p.x += p.vx;
-            p.y += p.vy;
-            p.alpha -= p.decay;
-            if (p.alpha <= 0) continue;
-            if (p.trailLen > 0) {
-              p.trail.push({ x: p.x, y: p.y });
-              if (p.trail.length > p.trailLen) p.trail.shift();
-            }
-            ctx.globalAlpha = Math.max(0, p.alpha);
-            ctx.fillStyle = p.color;
-            if (p.trailLen > 0 && p.trail.length > 1) {
-              ctx.strokeStyle = p.color;
-              ctx.lineWidth = p.size * 0.75;
-              ctx.beginPath();
-              ctx.moveTo(p.trail[0].x, p.trail[0].y);
-              for (let j = 1; j < p.trail.length; j++) ctx.lineTo(p.trail[j].x, p.trail[j].y);
-              ctx.stroke();
-            }
-            ctx.fillRect(p.x - p.size, p.y - p.size, p.size * 2, p.size * 2);
-          }
-        }
-      }
-
-      for (let i = stateRef.current.textFireworks.length - 1; i >= 0; i--) {
-        const tf = stateRef.current.textFireworks[i];
-        const age = (now - tf.bornAt) / 1000;
-        const isCd = tf.isCountdown;
-        const flyEnd = isCd ? CD_FLY_END : FLY_END;
-        const crossEnd = isCd ? CD_CROSS_END : CROSS_END;
-        const stableEnd = isCd ? CD_HOLD_END : STABLE_END;
-        const fadeEnd = isCd ? CD_FADE_END : FADE_END;
-        if (age > fadeEnd) { stateRef.current.textFireworks.splice(i, 1); continue; }
-
-        const crossT = age < flyEnd ? 0 : age < crossEnd ? (age - flyEnd) / (crossEnd - flyEnd) : 1;
-        const fadeOutT = age > stableEnd ? Math.max(0, 1 - (age - stableEnd) / (fadeEnd - stableEnd)) : 1;
-        const pAlpha = 1 - crossT;
-
-        if (pAlpha > 0.01) {
-          for (const p of tf.particles) {
-            if (p.delay > 0) { p.delay -= dt; continue; }
-            p.elapsed += dt;
-            const t = Math.min(1, p.elapsed / p.duration);
-            const e = ease(t);
-            const x = (1 - e) * (1 - e) * p.sx + 2 * (1 - e) * e * p.cx + e * e * p.tx;
-            const y = (1 - e) * (1 - e) * p.sy + 2 * (1 - e) * e * p.cy + e * e * p.ty;
-            p.trail.push({ x, y });
-            if (p.trail.length > p.trailLen) p.trail.shift();
-            ctx.globalAlpha = pAlpha * 0.95;
-            ctx.strokeStyle = p.color;
-            ctx.fillStyle = p.color;
-            ctx.lineCap = 'round';
-            ctx.lineWidth = p.size * 0.75;
-            if (p.trail.length > 1) {
-              ctx.beginPath();
-              ctx.moveTo(p.trail[0].x, p.trail[0].y);
-              for (let j = 1; j < p.trail.length; j++) ctx.lineTo(p.trail[j].x, p.trail[j].y);
-              ctx.stroke();
-            }
-            ctx.fillRect(x - p.size, y - p.size, p.size * 2, p.size * 2);
-          }
-        }
-
-        if (age > flyEnd) {
-          const images = getTextImages(tf.text, width, height, tf.centerX, tf.centerY, isCd);
-          if (images) {
-            const cross = age < crossEnd ? Math.pow((age - flyEnd) / (crossEnd - flyEnd), 1.6) : 1;
-            const breath = isCd ? 0.95 : 0.42 + 0.12 * Math.sin((now - tf.bornAt) / 680);
-            const vis = Math.min(cross, fadeOutT);
-            ctx.globalAlpha = breath * vis;
-            ctx.drawImage(images.glow, 0, 0);
-            ctx.globalAlpha = (isCd ? 0.9 : 0.45) * vis;
-            ctx.drawImage(images.sharp, 0, 0);
-          }
-        }
-
-        if (!isCd) {
-          if (age > CROSS_END) {
-            const vis = Math.min(crossT, fadeOutT);
-            for (const s of tf.sparks) {
-              const wx = Math.sin((now / 620) * s.speed + s.phase) * 6;
-              const wy = Math.cos((now / 740) * s.speed + s.phase) * 4;
-              const x = s.baseX + wx;
-              const y = s.baseY + wy;
-              ctx.globalAlpha = vis * 0.55;
-              ctx.strokeStyle = s.color;
-              ctx.lineWidth = s.size * 0.7;
-              ctx.lineCap = 'round';
-              ctx.beginPath();
-              ctx.moveTo(x - wx * 0.55, y - wy * 0.55);
-              ctx.lineTo(x, y);
-              ctx.stroke();
-              ctx.fillStyle = s.color;
-              ctx.fillRect(x - s.size, y - s.size, s.size * 2, s.size * 2);
-            }
-          }
-
-          if (age > CROSS_END && age < STABLE_END && now - tf.lastAmbientAt > 320) {
-            tf.lastAmbientAt = now;
-            for (let k = 0; k < 2; k++) {
-              const p = tf.particles[Math.floor(Math.random() * tf.particles.length)];
-              tf.starDusts.push({
-                x: p.tx + (Math.random() - 0.5) * 8,
-                y: p.ty + (Math.random() - 0.5) * 8,
-                vx: (Math.random() - 0.5) * 12,
-                vy: -10 - Math.random() * 16,
-                size: 1.2 + Math.random() * 1.2,
-                bornAt: now,
-                life: 1.6 + Math.random() * 1.4,
-                color: Math.random() < 0.7 ? '#FFE8A3' : PALETTE[Math.floor(Math.random() * PALETTE.length)],
-                swayPhase: Math.random() * Math.PI * 2,
-              });
-            }
-          }
-
-          for (let k = tf.starDusts.length - 1; k >= 0; k--) {
-            const sd = tf.starDusts[k];
-            const sdAge = (now - sd.bornAt) / 1000;
-            if (sdAge > sd.life) { tf.starDusts.splice(k, 1); continue; }
-            const t = sdAge / sd.life;
-            const sway = Math.sin(sd.swayPhase + sdAge * 2) * 5;
-            const x = sd.x + sd.vx * sdAge + sway;
-            const y = sd.y + sd.vy * sdAge + sdAge * sdAge * 2.4;
-            ctx.globalAlpha = Math.sin(t * Math.PI) * 0.65;
-            ctx.strokeStyle = sd.color;
-            ctx.lineWidth = sd.size * 0.7;
-            ctx.beginPath();
-            ctx.moveTo(x, y);
-            ctx.lineTo(x - sd.vx * 0.06, y - sd.vy * 0.06);
-            ctx.stroke();
-            ctx.fillStyle = sd.color;
-            ctx.fillRect(x - sd.size, y - sd.size, sd.size * 2, sd.size * 2);
-          }
-
-          if (age > STABLE_END) {
-            if (!tf.fadeInit) {
-              tf.fadeInit = true;
-              const sampleCount = Math.min(200, tf.particles.length);
-              for (let k = 0; k < sampleCount; k++) {
-                const p = tf.particles[Math.floor(Math.random() * tf.particles.length)];
-                tf.fadeParticles.push({
-                  x: p.tx, y: p.ty,
-                  vx: (Math.random() - 0.5) * 26,
-                  vy: -6 - Math.random() * 20,
-                  size: 1.2 + Math.random() * 1.2,
-                  color: Math.random() < 0.7 ? '#FFE8A3' : PALETTE[Math.floor(Math.random() * PALETTE.length)],
-                  trail: [],
-                });
-              }
-            }
-            const fadeT = (age - STABLE_END) / (FADE_END - STABLE_END);
-            const drag = Math.pow(0.958, dt * 60);
-            for (const fp of tf.fadeParticles) {
-              fp.vx *= drag;
-              fp.vy = fp.vy * drag + 14 * dt;
-              fp.x += fp.vx * dt * 2.1;
-              fp.y += fp.vy * dt * 2.1;
-              fp.trail.push({ x: fp.x, y: fp.y });
-              if (fp.trail.length > 4) fp.trail.shift();
-              ctx.globalAlpha = Math.max(0, (1 - fadeT) * 0.85);
-              ctx.strokeStyle = fp.color;
-              ctx.fillStyle = fp.color;
-              ctx.lineWidth = fp.size * 0.75;
-              ctx.lineCap = 'round';
-              if (fp.trail.length > 1) {
-                ctx.beginPath();
-                ctx.moveTo(fp.trail[0].x, fp.trail[0].y);
-                for (let j = 1; j < fp.trail.length; j++) ctx.lineTo(fp.trail[j].x, fp.trail[j].y);
-                ctx.stroke();
-              }
-              ctx.fillRect(fp.x - fp.size, fp.y - fp.size, fp.size * 2, fp.size * 2);
-            }
-          }
-        }
-      }
-
-      for (let i = stateRef.current.bursts.length - 1; i >= 0; i--) {
-        const p = stateRef.current.bursts[i];
+      // bursts
+      for (let i = engine.current.bursts.length - 1; i >= 0; i--) {
+        const p = engine.current.bursts[i];
         p.vy += p.gravity;
         p.vx *= p.drag;
         p.vy *= p.drag;
         p.x += p.vx;
         p.y += p.vy;
         p.alpha -= p.decay;
-        if (p.alpha <= 0 || p.y > height + 40) { stateRef.current.bursts.splice(i, 1); continue; }
+        if (p.alpha <= 0 || p.y > H + 50) { engine.current.bursts.splice(i, 1); continue; }
         if (p.trailLen > 0) {
           p.trail.push({ x: p.x, y: p.y });
           if (p.trail.length > p.trailLen) p.trail.shift();
@@ -973,7 +424,7 @@ export default function DownloadPage() {
         ctx.fillStyle = p.color;
         if (p.trailLen > 0 && p.trail.length > 1) {
           ctx.strokeStyle = p.color;
-          ctx.lineWidth = p.size * 0.75;
+          ctx.lineWidth = p.size * 0.6;
           ctx.beginPath();
           ctx.moveTo(p.trail[0].x, p.trail[0].y);
           for (let j = 1; j < p.trail.length; j++) ctx.lineTo(p.trail[j].x, p.trail[j].y);
@@ -982,68 +433,64 @@ export default function DownloadPage() {
         ctx.fillRect(p.x - p.size, p.y - p.size, p.size * 2, p.size * 2);
       }
 
-      for (let i = stateRef.current.mars.length - 1; i >= 0; i--) {
-        const m = stateRef.current.mars[i];
-        if (m.delay > 0) { m.delay -= dt; continue; }
-        m.elapsed += dt;
-        const t = Math.min(1, m.elapsed / m.duration);
-        const e = ease(t);
-        const x = (1 - e) * (1 - e) * m.sx + 2 * (1 - e) * e * m.cx + e * e * m.tx;
-        const y = (1 - e) * (1 - e) * m.sy + 2 * (1 - e) * e * m.cy + e * e * m.ty;
-        m.trail.push({ x, y });
-        if (m.trail.length > 10) m.trail.shift();
-        ctx.globalAlpha = 1;
-        ctx.strokeStyle = m.color;
-        ctx.fillStyle = m.color;
-        ctx.lineWidth = m.size;
-        ctx.lineCap = 'round';
-        if (m.trail.length > 1) {
-          ctx.beginPath();
-          ctx.moveTo(m.trail[0].x, m.trail[0].y);
-          for (let j = 1; j < m.trail.length; j++) ctx.lineTo(m.trail[j].x, m.trail[j].y);
-          ctx.stroke();
+      // texts
+      for (let i = engine.current.texts.length - 1; i >= 0; i--) {
+        const tf = engine.current.texts[i];
+        const age = (now - tf.bornAt) / 1000;
+        const maxAge = tf.isCount ? 1.05 : 6.2;
+        if (age > maxAge) { engine.current.texts.splice(i, 1); continue; }
+        const fadeOut = age > maxAge - (tf.isCount ? 0.25 : 1.4)
+          ? Math.max(0, (maxAge - age) / (tf.isCount ? 0.25 : 1.4)) : 1;
+
+        for (const p of tf.particles) {
+          if (p.delay > 0) { p.delay -= dt; continue; }
+          if (p.t < 1) p.t = Math.min(1, p.t + dt / p.dur);
+          const e = easeOut(p.t);
+          const x = (1 - e) * (1 - e) * p.sx + 2 * (1 - e) * e * p.cx + e * e * p.tx;
+          const y = (1 - e) * (1 - e) * p.sy + 2 * (1 - e) * e * p.cy + e * e * p.ty;
+          if (p.t < 1) {
+            p.trail.push({ x, y });
+            if (p.trail.length > p.trailLen) p.trail.shift();
+          }
+          ctx.globalAlpha = (p.t < 1 ? 1 : 0.35) * fadeOut;
+          ctx.fillStyle = p.color;
+          if (p.trail.length > 1) {
+            ctx.strokeStyle = p.color;
+            ctx.lineWidth = p.size * 0.6;
+            ctx.beginPath();
+            ctx.moveTo(p.trail[0].x, p.trail[0].y);
+            for (let j = 1; j < p.trail.length; j++) ctx.lineTo(p.trail[j].x, p.trail[j].y);
+            ctx.stroke();
+          }
+          ctx.fillRect(x - p.size, y - p.size, p.size * 2, p.size * 2);
         }
-        ctx.beginPath();
-        ctx.arc(x, y, m.size, 0, Math.PI * 2);
-        ctx.fill();
-        if (t >= 1) {
-          stateRef.current.flashes.push({
-            x: m.tx, y: m.ty, color: m.color, bornAt: now,
-            life: m.isMain ? 0.9 : 0.6, size: m.isMain ? 30 : 20,
-          });
-          if (m.isMain && m.targetEl) triggerFlyIn(m.targetEl, m.tx, m.ty);
-          stateRef.current.mars.splice(i, 1);
+
+        const showFrom = tf.isCount ? 0.18 : 0.7;
+        if (age > showFrom) {
+          const fs = tf.isCount ? Math.min(W * 0.38, 320) : Math.min(W * 0.72 / Math.max(1, tf.text.length), 110);
+          const fadeIn = Math.min(1, (age - showFrom) / 0.35);
+          ctx.globalAlpha = Math.min(fadeIn, fadeOut) * (tf.isCount ? 0.95 : 0.62);
+          ctx.font = `900 ${fs}px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.shadowColor = tf.isCount ? '#FF8A00' : '#FFB700';
+          ctx.shadowBlur = fs * 0.5;
+          ctx.fillStyle = tf.isCount ? '#FFD700' : '#FFE8A3';
+          ctx.fillText(tf.text, tf.cx, tf.cy);
+          ctx.shadowBlur = 0;
         }
       }
 
-      for (let i = stateRef.current.flashes.length - 1; i >= 0; i--) {
-        const f = stateRef.current.flashes[i];
-        const age = (now - f.bornAt) / 1000;
-        if (age > f.life) { stateRef.current.flashes.splice(i, 1); continue; }
-        const p = age / f.life;
-        const r = f.size * (0.2 + p * 0.9);
-        const alpha = 1 - p;
-        ctx.globalAlpha = alpha * 0.28;
-        ctx.fillStyle = f.color;
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.globalAlpha = alpha * 0.8;
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, r * 0.35, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      for (let i = stateRef.current.confetti.length - 1; i >= 0; i--) {
-        const cf = stateRef.current.confetti[i];
+      // confetti
+      for (let i = engine.current.confetti.length - 1; i >= 0; i--) {
+        const cf = engine.current.confetti[i];
         const age = (now - cf.bornAt) / 1000;
-        if (age > cf.life) { stateRef.current.confetti.splice(i, 1); continue; }
-        cf.vy += 18 * dt;
-        cf.x += (cf.vx + Math.sin(cf.sway + age * 3) * 18) * dt;
+        if (age > cf.life) { engine.current.confetti.splice(i, 1); continue; }
+        cf.vy += 20 * dt;
+        cf.x += cf.vx * dt;
         cf.y += cf.vy * dt;
         cf.rot += cf.vr * dt;
-        const alpha = age > cf.life - 1.5 ? Math.max(0, (cf.life - age) / 1.5) : 1;
-        ctx.globalAlpha = alpha;
+        ctx.globalAlpha = age > cf.life - 1.2 ? Math.max(0, (cf.life - age) / 1.2) : 1;
         ctx.save();
         ctx.translate(cf.x, cf.y);
         ctx.rotate(cf.rot);
@@ -1073,134 +520,63 @@ export default function DownloadPage() {
   return (
     <>
       <style>{`
-        .ny-root{position:relative;min-height:100vh;overflow-x:hidden;background:radial-gradient(circle at 20% 10%,rgba(55,95,220,.38),transparent 45%),radial-gradient(circle at 80% 20%,rgba(170,80,255,.32),transparent 45%),linear-gradient(180deg,#050716 0%,#0a1030 45%,#150b2e 100%);touch-action:manipulation}
+        .ny-root{position:relative;min-height:100vh;overflow-x:hidden;background:radial-gradient(circle at 20% 10%,rgba(55,95,220,.38),transparent 45%),radial-gradient(circle at 80% 20%,rgba(170,80,255,.32),transparent 45%),linear-gradient(180deg,#050716 0%,#0a1030 45%,#150b2e 100%);color:#fff;touch-action:manipulation}
         .ny-canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
-        .ny-stars{position:fixed;inset:0;z-index:1;pointer-events:none;background-image:radial-gradient(1.5px 1.5px at 12% 18%,rgba(255,255,255,.85) 50%,transparent 51%),radial-gradient(1.2px 1.2px at 28% 42%,rgba(255,240,200,.75) 50%,transparent 51%),radial-gradient(1.6px 1.6px at 46% 14%,rgba(190,220,255,.8) 50%,transparent 51%),radial-gradient(1.2px 1.2px at 64% 32%,rgba(255,255,255,.7) 50%,transparent 51%),radial-gradient(1.4px 1.4px at 78% 20%,rgba(255,215,150,.75) 50%,transparent 51%),radial-gradient(1.3px 1.3px at 88% 48%,rgba(190,220,255,.7) 50%,transparent 51%);opacity:.8}
-        .ny-aurora{position:fixed;border-radius:50%;filter:blur(95px);opacity:.42;pointer-events:none;z-index:0;animation:nyAurora 16s ease-in-out infinite alternate}
-        .ny-aurora-1{width:46vw;height:46vw;left:-12vw;top:-10vw;background:radial-gradient(circle,rgba(90,130,255,.75),rgba(150,100,255,.18) 55%,transparent 72%)}
-        .ny-aurora-2{width:42vw;height:42vw;right:-10vw;top:14vh;background:radial-gradient(circle,rgba(255,90,140,.55),rgba(124,196,255,.16) 55%,transparent 72%);animation-delay:-5s}
-        @keyframes nyAurora{0%{transform:translate3d(0,0,0) scale(1)}50%{transform:translate3d(4vw,-3vh,0) scale(1.12)}100%{transform:translate3d(-3vw,4vh,0) scale(.96)}}
-        .ny-content{position:relative;z-index:5;max-width:1000px;margin:0 auto;padding:26px 20px 90px}
-        [data-fw]{opacity:0;pointer-events:none}
-        .ny-hint{position:fixed;inset:0;z-index:4;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;pointer-events:none;transition:opacity .5s ease}
-        .ny-title{font-size:clamp(2rem,6.4vw,4rem);line-height:1.15;margin-top:18px;background:linear-gradient(100deg,#FFE8A3,#FFB7C5,#7CC4FF,#FFD700);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:nyTitle 6s linear infinite}
+        .ny-stars{position:fixed;inset:0;z-index:1;pointer-events:none;background-image:radial-gradient(1.5px 1.5px at 12% 18%,rgba(255,255,255,.85) 50%,transparent 51%),radial-gradient(1.2px 1.2px at 28% 42%,rgba(255,240,200,.75) 50%,transparent 51%),radial-gradient(1.6px 1.6px at 46% 14%,rgba(190,220,255,.8) 50%,transparent 51%),radial-gradient(1.2px 1.2px at 64% 32%,rgba(255,255,255,.7) 50%,transparent 51%),radial-gradient(1.4px 1.4px at 78% 20%,rgba(255,215,150,.75) 50%,transparent 51%);opacity:.8}
+        .ny-content{position:relative;z-index:5;max-width:960px;margin:0 auto;padding:30px 20px 120px}
+        .ny-title{font-size:clamp(2rem,6vw,3.8rem);line-height:1.15;margin:16px 0;background:linear-gradient(100deg,#FFE8A3,#FFB7C5,#7CC4FF,#FFD700);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:nyTitle 6s linear infinite}
         @keyframes nyTitle{0%{background-position:0% 50%}100%{background-position:300% 50%}}
-        .ny-card{position:relative;padding:30px;border-radius:28px;background:linear-gradient(145deg,rgba(255,255,255,.10),rgba(255,255,255,.04));border:1px solid rgba(255,225,150,.30);box-shadow:0 12px 50px rgba(0,0,0,.35),inset 0 1px 1px rgba(255,255,255,.5);backdrop-filter:blur(20px);overflow:hidden}
-        .ny-gold-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:14px 32px;border-radius:999px;border:1px solid rgba(255,230,160,.7);background:linear-gradient(120deg,#FFD86B,#FF8A8A,#FFB7C5,#FFD86B);background-size:260% 100%;color:#241634;font-weight:800;box-shadow:0 8px 28px rgba(255,170,90,.38),inset 0 1px 1px rgba(255,255,255,.8);animation:nyBtn 3.5s linear infinite}
-        @keyframes nyBtn{0%{background-position:0% 50%}100%{background-position:260% 50%}}
-        .ny-banner{position:fixed;top:24px;left:50%;transform:translateX(-50%);z-index:999;padding:10px 20px;border-radius:999px;background:rgba(20,14,45,.88);border:1px solid rgba(255,220,140,.5);color:#FFE8A3;font-weight:700;font-size:.95rem;backdrop-filter:blur(10px);box-shadow:0 8px 30px rgba(255,200,90,.25)}
-        .ny-preview-btn{position:fixed;right:16px;bottom:16px;z-index:1000;padding:8px 16px;border-radius:999px;background:rgba(20,14,45,.7);border:1px solid rgba(255,220,140,.4);color:#FFE8A3;font-size:.85rem;cursor:pointer;backdrop-filter:blur(10px)}
-        .ny-sound-btn{position:fixed;right:16px;bottom:58px;z-index:1000;padding:6px 12px;border-radius:999px;background:rgba(20,14,45,.7);border:1px solid rgba(255,220,140,.35);color:#FFE8A3;font-size:.78rem;cursor:pointer;backdrop-filter:blur(10px)}
+        .ny-card{padding:28px;border-radius:24px;background:rgba(255,255,255,.06);border:1px solid rgba(255,225,150,.3);backdrop-filter:blur(16px)}
+        .ny-btn{display:inline-block;padding:12px 28px;border-radius:999px;background:linear-gradient(120deg,#FFD86B,#FF8A8A,#FFB7C5);color:#241634;font-weight:800;text-decoration:none}
+        .ny-fixed-btn{position:fixed;right:16px;bottom:16px;z-index:1000;padding:10px 18px;border-radius:999px;background:rgba(20,14,45,.8);border:1px solid rgba(255,220,140,.5);color:#FFE8A3;font-size:.9rem;cursor:pointer;backdrop-filter:blur(10px)}
+        .ny-fixed-btn:disabled{opacity:.75;cursor:wait}
+        .ny-banner{position:fixed;top:20px;left:50%;transform:translateX(-50%);z-index:1001;padding:10px 20px;border-radius:999px;background:rgba(20,14,45,.9);border:1px solid rgba(255,220,140,.6);color:#FFE8A3;font-weight:700}
         @media(max-width:640px){.ny-content{padding:18px 14px 110px}.ny-card{padding:20px}}
       `}</style>
 
       <div className="ny-root">
-        <div className="ny-aurora ny-aurora-1" />
-        <div className="ny-aurora ny-aurora-2" />
         <div className="ny-stars" />
         <canvas ref={canvasRef} className="ny-canvas" aria-hidden="true" />
+        {banner && <div className="ny-banner">{banner}</div>}
 
-        {eggBanner && <div className="ny-banner">{eggBanner}</div>}
-
-        <div className="ny-hint" style={{ opacity: clicked ? 0 : 1 }}>
-          <div style={{ fontSize: '1.4rem', color: '#FFE8A3', fontWeight: 800, textAlign: 'center', padding: '0 20px' }}>
-            🎆 点击屏幕任意位置
-          </div>
-          <div style={{ opacity: 0.82, color: '#DCE5FF', textAlign: 'center', padding: '0 20px' }}>
-            烟花在点击处炸开，最后 10 秒一起倒数跨年
-          </div>
-        </div>
-
-        <div ref={contentRef} className="ny-content">
-          <div data-fw style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-            <div style={{ fontWeight: 800, letterSpacing: 1, color: '#EAF2FF' }}>
-              {isNewYearDay ? `🎊 Glass Hub · ${newYearNum} 元旦快乐` : '✨ Glass Hub · 跨年夜'}
+        <div className="ny-content">
+          <div style={{ textAlign: 'center', paddingTop: 20 }}>
+            <div style={{ display: 'inline-block', padding: '8px 18px', borderRadius: 999, background: 'rgba(255,255,255,.08)', color: '#FFE8A3' }}>
+              {isNewYearDay ? `🎊 ${newYearNum} 元旦快乐` : `🎆 距离 ${newYearNum} 元旦`}
             </div>
-            <div style={{ display: 'flex', gap: 10 }}>
-              <Link href="/" className="glass" style={{ padding: '8px 16px', borderRadius: 999, color: '#E8ECFF' }}>🏠 首页</Link>
-              <Link href="/admin" className="glass" style={{ padding: '8px 16px', borderRadius: 999, color: '#E8ECFF' }}>🛠️ 后台</Link>
-            </div>
-          </div>
-
-          <div data-fw style={{ textAlign: 'center', padding: '40px 0 20px' }}>
-            <div className="glass" style={{ display: 'inline-block', padding: '8px 18px', borderRadius: 999, color: '#FFE8A3' }}>
-              {isNewYearDay ? `🎊 ${newYearNum} 元旦快乐 · 新年新起点` : `🎆 距离 ${newYearNum} 元旦`}
-            </div>
-            <h1 className="ny-title">
-              {celebrating ? `🎊 ${newYearNum} 新年快乐 · Happy New Year` : '软件下载 · 跨年夜'}
-            </h1>
-            <p style={{ opacity: 0.84, color: '#D9E3FF', marginTop: 10 }}>
-              {isNewYearDay ? '新的一年，新的资源，新的开始' : '23:59:50 开始 10 秒倒数，零点钟声烟花齐射'}
+            <h1 className="ny-title">{egg ? '🎊 新年快乐' : '软件下载 · 跨年夜'}</h1>
+            <p style={{ opacity: .8 }}>
+              {egg ? '彩蛋已开启，祝福烟花常驻' : '最后 10 秒一起倒数，零点钟声烟花齐射'}
             </p>
           </div>
 
-          <div data-fw style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(64px, 1fr))', gap: 10, maxWidth: 560, margin: '0 auto' }}>
-            {([
-              ['DAYS 天', countdown.days],
-              ['HOURS 时', countdown.hours],
-              ['MINS 分', countdown.minutes],
-              ['SECS 秒', countdown.seconds],
-            ]).map(([label, val]) => (
-              <div key={label} className="glass" style={{ padding: '14px 6px', borderRadius: 18 }}>
-                <div style={{ fontSize: '1.7rem', fontWeight: 800, color: '#FFE8A3', fontVariantNumeric: 'tabular-nums' }}>
-                  {pad(val)}
-                </div>
-                <div style={{ fontSize: '.7rem', opacity: 0.7, marginTop: 4, letterSpacing: 1 }}>
-                  {label}
-                </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 10, maxWidth: 520, margin: '24px auto' }}>
+            {([['天', cd.d], ['时', cd.h], ['分', cd.m], ['秒', cd.s]]).map(([label, val]) => (
+              <div key={label} className="ny-card" style={{ padding: 14, textAlign: 'center' }}>
+                <div style={{ fontSize: 28, fontWeight: 800, color: '#FFE8A3', fontVariantNumeric: 'tabular-nums' }}>{pad(val)}</div>
+                <div style={{ fontSize: 12, opacity: .6 }}>{label}</div>
               </div>
             ))}
           </div>
 
-          <div data-fw className="ny-card" style={{ marginTop: 24, textAlign: 'center' }}>
+          <div className="ny-card" style={{ textAlign: 'center' }}>
             {latest ? (
               <>
-                <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                  <h2 style={{ fontSize: '1.5rem', margin: 0, color: '#F3F6FF' }}>📱 {latest.name}</h2>
-                  <span className="glass" style={{ padding: '4px 12px', borderRadius: 999, color: '#7CC4FF', fontSize: '.84rem' }}>
-                    {latest.version}
-                  </span>
-                </div>
-                <p style={{ marginTop: 12, color: '#DCE5FF', opacity: 0.86 }}>
-                  {latest.description || 'Glass Hub 安卓客户端'}
-                </p>
-                <div style={{ marginTop: 22, display: 'inline-flex', gap: 12, flexWrap: 'wrap', justifyContent: 'center' }}>
-                  <a href={latest.download_url} className="ny-gold-btn">⬇️ 立即下载 APK</a>
-                </div>
-                {latest.changelog && (
-                  <div style={{ marginTop: 20, padding: 16, borderRadius: 16, background: 'rgba(255,255,255,.06)', border: '1px solid rgba(255,255,255,.12)', whiteSpace: 'pre-wrap', color: '#E6ECFF', textAlign: 'left' }}>
-                    <strong style={{ color: '#FFE8A3' }}>🎉 更新日志</strong>{'\n'}{latest.changelog}
-                  </div>
-                )}
+                <h2 style={{ margin: 0 }}>📱 {latest.name}</h2>
+                <p style={{ opacity: .8 }}>{latest.description || 'Glass Hub 客户端'}</p>
+                <a href={latest.download_url} className="ny-btn">⬇️ 立即下载</a>
               </>
             ) : (
               <>
-                <h2 style={{ color: '#F3F6FF' }}>📱 客户端即将发布</h2>
-                <p style={{ marginTop: 10, color: '#DCE5FF', opacity: 0.85 }}>
-                  后台发布版本后这里会出现下载按钮
-                </p>
+                <h2 style={{ margin: 0 }}>📱 客户端即将发布</h2>
+                <p style={{ opacity: .8 }}>后台发布版本后显示下载按钮</p>
               </>
             )}
           </div>
         </div>
 
-        <button
-          className="ny-preview-btn"
-          onClick={startPreview}
-          style={previewCount !== null ? { cursor: 'wait', opacity: 0.85 } : undefined}
-        >
-          {previewCount !== null ? `⏳ 倒计时 ${previewCount}...` : '🎊 预览 10 秒跨年 + 彩蛋烟花'}
-        </button>
-
-        <button
-          className="ny-sound-btn"
-          onClick={() => {
-            const next = !soundOn;
-            setSoundOn(next);
-            if (next) { ensureAudio(); sfxTick(); }
-          }}
-        >
-          {soundOn ? '🔊 音效开' : '🔇 音效关'}
+        <button className="ny-fixed-btn" onClick={startPreview} disabled={previewNum !== null}>
+          {previewNum !== null ? `⏳ 倒计时 ${previewNum}...` : '🎊 预览 10 秒跨年 + 彩蛋'}
         </button>
       </div>
     </>
