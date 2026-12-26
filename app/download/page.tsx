@@ -917,17 +917,221 @@ return () => {
 const latest = apps[0];
 const pad = (n: number) => String(n).padStart(2, '0');
 
-return (
-  <div className="ny-root">
-    <div className="ny-aurora ny-aurora-1" />
-    <div className="ny-aurora ny-aurora-2" />
-    <div className="ny-stars" />
-    <canvas ref={canvasRef} className="ny-canvas" aria-hidden="true" />
+  return (
+    <>
+      <style>{`
+        .ny-root {
+          position: relative; min-height: 100vh; overflow-x: hidden;
+          background:
+            radial-gradient(circle at 20% 10%, rgba(55, 95, 220, .38), transparent 45%),
+            radial-gradient(circle at 80% 20%, rgba(170, 80, 255, .32), transparent 45%),
+            linear-gradient(180deg, #050716 0%, #0a1030 45%, #150b2e 100%);
+          touch-action: manipulation;
+        }
+        .ny-canvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+        .ny-stars {
+          position: fixed; inset: 0; z-index: 1; pointer-events: none;
+          background-image:
+            radial-gradient(1.5px 1.5px at 12% 18%, rgba(255,255,255,.85) 50%, transparent 51%),
+            radial-gradient(1.2px 1.2px at 28% 42%, rgba(255,240,200,.75) 50%, transparent 51%),
+            radial-gradient(1.6px 1.6px at 46% 14%, rgba(190,220,255,.8) 50%, transparent 51%),
+            radial-gradient(1.2px 1.2px at 64% 32%, rgba(255,255,255,.7) 50%, transparent 51%),
+            radial-gradient(1.4px 1.4px at 78% 20%, rgba(255,215,150,.75) 50%, transparent 51%),
+            radial-gradient(1.3px 1.3px at 88% 48%, rgba(190,220,255,.7) 50%, transparent 51%);
+          opacity: .8;
+        }
+        .ny-aurora {
+          position: fixed; border-radius: 50%; filter: blur(95px);
+          opacity: .42; pointer-events: none; z-index: 0;
+          animation: nyAurora 16s ease-in-out infinite alternate;
+        }
+        .ny-aurora-1 { width: 46vw; height: 46vw; left: -12vw; top: -10vw;
+          background: radial-gradient(circle, rgba(90,130,255,.75), rgba(150,100,255,.18) 55%, transparent 72%); }
+        .ny-aurora-2 { width: 42vw; height: 42vw; right: -10vw; top: 14vh;
+          background: radial-gradient(circle, rgba(255,90,140,.55), rgba(124,196,255,.16) 55%, transparent 72%); animation-delay: -5s; }
+        @keyframes nyAurora {
+          0% { transform: translate3d(0,0,0) scale(1); }
+          50% { transform: translate3d(4vw,-3vh,0) scale(1.12); }
+          100% { transform: translate3d(-3vw,4vh,0) scale(.96); }
+        }
+        .ny-content {
+          position: relative; z-index: 5;
+          max-width: 1000px; margin: 0 auto; padding: 26px 20px 90px;
+        }
+        [data-fw] {
+          opacity: 0;
+          pointer-events: none;
+        }
+        .ny-hint {
+          position: fixed; inset: 0; z-index: 4;
+          display: flex; align-items: center; justify-content: center;
+          flex-direction: column; gap: 14px; pointer-events: none;
+          transition: opacity 0.5s ease;
+        }
+        .ny-title {
+          font-size: clamp(2rem, 6.4vw, 4rem); line-height: 1.15; margin-top: 18px;
+          background: linear-gradient(100deg, #FFE8A3, #FFB7C5, #7CC4FF, #FFD700);
+          background-size: 300% 100%;
+          -webkit-background-clip: text; background-clip: text; color: transparent;
+          animation: nyTitle 6s linear infinite;
+        }
+        @keyframes nyTitle { 0% { background-position: 0% 50%; } 100% { background-position: 300% 50%; } }
+        .ny-card {
+          position: relative; padding: 30px; border-radius: 28px;
+          background: linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,.04));
+          border: 1px solid rgba(255,225,150,.30);
+          box-shadow: 0 12px 50px rgba(0,0,0,.35), inset 0 1px 1px rgba(255,255,255,.5);
+          backdrop-filter: blur(20px); overflow: hidden;
+        }
+        .ny-gold-btn {
+          display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+          padding: 14px 32px; border-radius: 999px; border: 1px solid rgba(255,230,160,.7);
+          background: linear-gradient(120deg, #FFD86B, #FF8A8A, #FFB7C5, #FFD86B);
+          background-size: 260% 100%; color: #241634; font-weight: 800;
+          box-shadow: 0 8px 28px rgba(255,170,90,.38), inset 0 1px 1px rgba(255,255,255,.8);
+          animation: nyBtn 3.5s linear infinite;
+        }
+        @keyframes nyBtn { 0% { background-position: 0% 50%; } 100% { background-position: 260% 50%; } }
+        .ny-banner {
+          position: fixed; top: 24px; left: 50%;
+          transform: translateX(-50%);
+          z-index: 999;
+          padding: 10px 20px;
+          border-radius: 999px;
+          background: rgba(20, 14, 45, 0.88);
+          border: 1px solid rgba(255, 220, 140, 0.5);
+          color: #FFE8A3;
+          font-weight: 700;
+          font-size: 0.95rem;
+          backdrop-filter: blur(10px);
+          box-shadow: 0 8px 30px rgba(255, 200, 90, 0.25);
+          animation: bannerSlide 0.5s ease;
+        }
+        @keyframes bannerSlide {
+          from { opacity: 0; transform: translate(-50%, -20px); }
+          to { opacity: 1; transform: translate(-50%, 0); }
+        }
+        .ny-preview-btn {
+          position: fixed; right: 16px; bottom: 16px;
+          z-index: 1000;
+          padding: 8px 16px;
+          border-radius: 999px;
+          background: rgba(20, 14, 45, 0.7);
+          border: 1px solid rgba(255, 220, 140, 0.4);
+          color: #FFE8A3;
+          font-size: 0.85rem;
+          cursor: pointer;
+          backdrop-filter: blur(10px);
+        }
+        @media (max-width: 640px) {
+          .ny-content { padding: 18px 14px 90px; }
+          .ny-card { padding: 20px; }
+        }
+      `}</style>
 
-    <div className="ny-content">
-      <h1>软件下载</h1>
-      <p>请先点击屏幕任意位置</p>
-    </div>
-  </div>
-);
+      <div className="ny-root">
+        <div className="ny-aurora ny-aurora-1" />
+        <div className="ny-aurora ny-aurora-2" />
+        <div className="ny-stars" />
+        <canvas ref={canvasRef} className="ny-canvas" aria-hidden="true" />
+
+        {eggBanner && <div className="ny-banner">{eggBanner}</div>}
+
+        <div className="ny-hint" style={{ opacity: clicked ? 0 : 1 }}>
+          <div style={{ fontSize: '1.4rem', color: '#FFE8A3', fontWeight: 800, textAlign: 'center', padding: '0 20px' }}>
+            🎆 点击屏幕任意位置
+          </div>
+          <div style={{ opacity: 0.82, color: '#DCE5FF', textAlign: 'center', padding: '0 20px' }}>
+            烟花在点击处炸开，火星四散，内容从落点长出并归位
+          </div>
+        </div>
+
+        <div ref={contentRef} className="ny-content">
+          <div data-fw style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <div style={{ fontWeight: 800, letterSpacing: 1, color: '#EAF2FF' }}>
+              {isNewYearDay ? '🎊 Glass Hub · 元旦快乐' : '✨ Glass Hub · 跨年夜'}
+            </div>
+            <div style={{ display: 'flex', gap: 10 }}>
+              <Link href="/" className="glass" style={{ padding: '8px 16px', borderRadius: 999, color: '#E8ECFF' }}>🏠 首页</Link>
+              <Link href="/admin" className="glass" style={{ padding: '8px 16px', borderRadius: 999, color: '#E8ECFF' }}>🛠️ 后台</Link>
+            </div>
+          </div>
+
+          <div data-fw style={{ textAlign: 'center', padding: '40px 0 20px' }}>
+            <div className="glass" style={{ display: 'inline-block', padding: '8px 18px', borderRadius: 999, color: '#FFE8A3' }}>
+              {isNewYearDay ? '🎊 元旦彩蛋进行中' : '🎆 距离元旦倒计时'}
+            </div>
+            <h1 className="ny-title">
+              {eggMode ? '🎊 新年快乐 · Happy New Year' : '软件下载 · 跨年夜'}
+            </h1>
+            <p style={{ opacity: 0.84, color: '#D9E3FF', marginTop: 10 }}>
+              {isNewYearDay
+                ? '新的一年，新的资源，新的开始'
+                : '烟花盛放的瞬间，下载按钮飞回原位'}
+            </p>
+          </div>
+
+          <div data-fw style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(64px, 1fr))', gap: 10, maxWidth: 560, margin: '0 auto' }}>
+            {[
+              ['DAYS 天', countdown.days],
+              ['HOURS 时', countdown.hours],
+              ['MINS 分', countdown.minutes],
+              ['SECS 秒', countdown.seconds],
+            ].map(([label, val]) => (
+              <div key={label as string} className="glass" style={{ padding: '14px 6px', borderRadius: 18 }}>
+                <div style={{ fontSize: '1.7rem', fontWeight: 800, color: '#FFE8A3', fontVariantNumeric: 'tabular-nums' }}>
+                  {pad(Number(val))}
+                </div>
+                <div style={{ fontSize: '.7rem', opacity: 0.7, marginTop: 4, letterSpacing: 1 }}>
+                  {label}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {eggMode && (
+            <div data-fw style={{ textAlign: 'center', marginTop: 14, color: '#FFE8A3', fontSize: '.9rem' }}>
+              🎊 彩蛋模式已开启 · 带字烟花随机出现
+            </div>
+          )}
+
+          <div data-fw className="ny-card" style={{ marginTop: 24, textAlign: 'center' }}>
+            {latest ? (
+              <>
+                <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                  <h2 style={{ fontSize: '1.5rem', margin: 0, color: '#F3F6FF' }}>📱 {latest.name}</h2>
+                  <span className="glass" style={{ padding: '4px 12px', borderRadius: 999, color: '#7CC4FF', fontSize: '.84rem' }}>
+                    {latest.version}
+                  </span>
+                </div>
+                <p style={{ marginTop: 12, color: '#DCE5FF', opacity: 0.86 }}>
+                  {latest.description || 'Glass Hub 安卓客户端'}
+                </p>
+                <div style={{ marginTop: 22, display: 'inline-flex', gap: 12, flexWrap: 'wrap', justifyContent: 'center' }}>
+                  <a href={latest.download_url} className="ny-gold-btn">⬇️ 立即下载 APK</a>
+                </div>
+                {latest.changelog && (
+                  <div style={{ marginTop: 20, padding: 16, borderRadius: 16, background: 'rgba(255,255,255,.06)', border: '1px solid rgba(255,255,255,.12)', whiteSpace: 'pre-wrap', color: '#E6ECFF', textAlign: 'left' }}>
+                    <strong style={{ color: '#FFE8A3' }}>🎉 更新日志</strong>
+                    {'\n'}{latest.changelog}
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <h2 style={{ color: '#F3F6FF' }}>📱 客户端即将发布</h2>
+                <p style={{ marginTop: 10, color: '#DCE5FF', opacity: 0.85 }}>
+                  后台发布版本后这里会出现下载按钮
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+
+        <button className="ny-preview-btn" onClick={startPreview}>
+          🎊 预览带字彩蛋
+        </button>
+      </div>
+    </>
+  );
 }
