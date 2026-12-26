@@ -905,4 +905,390 @@ export default function DownloadPage() {
               x: fw.targetX,
               y: fw.targetY,
               color: fw.color,
-              bornAt
+                            bornAt: now,
+              life: 0.9,
+              size: 120,
+            });
+          }
+        } else {
+          // 处理爆炸后的粒子
+          const ps = fw.particles;
+          for (let j = ps.length - 1; j >= 0; j--) {
+            const p = ps[j];
+            p.trail.push({ x: p.x, y: p.y });
+            if (p.trail.length > p.trailLen) p.trail.shift();
+
+            p.vx *= p.drag;
+            p.vy *= p.drag;
+            p.vy += p.gravity;
+            p.x += p.vx;
+            p.y += p.vy;
+            p.alpha -= p.decay;
+
+            if (p.alpha <= 0) {
+              ps.splice(j, 1);
+              continue;
+            }
+
+            ctx.globalAlpha = Math.max(0, p.alpha);
+            if (p.trailLen > 0 && p.trail.length > 1) {
+              ctx.strokeStyle = p.color;
+              ctx.lineWidth = p.size * 0.5;
+              ctx.lineCap = 'round';
+              ctx.beginPath();
+              ctx.moveTo(p.trail[0].x, p.trail[0].y);
+              for (let k = 1; k < p.trail.length; k++) {
+                ctx.lineTo(p.trail[k].x, p.trail[k].y);
+              }
+              ctx.stroke();
+            }
+            ctx.fillStyle = p.color;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+
+          if (!fw.innerDone && now >= fw.innerBurstAt) {
+            fw.innerDone = true;
+            stateRef.current.flashes.push({
+              x: fw.targetX,
+              y: fw.targetY,
+              color: fw.innerColor,
+              bornAt: now,
+              life: 0.5,
+              size: 60,
+            });
+          }
+
+          if (ps.length === 0) {
+            stateRef.current.bgFireworks.splice(i, 1);
+          }
+        }
+      }
+
+      // ===== 处理文字烟花 =====
+      for (let i = stateRef.current.textFireworks.length - 1; i >= 0; i--) {
+        const tf = stateRef.current.textFireworks[i];
+        const age = (now - tf.bornAt) / 1000;
+
+        if (age < STABLE_END) {
+          const isStable = age >= FLY_END;
+          const isCross = age >= CROSS_END;
+
+          for (const p of tf.particles) {
+            p.elapsed += dt;
+            if (p.elapsed < p.delay) continue;
+
+            let x: number, y: number;
+            if (isStable) {
+              x = p.tx + Math.sin(now * 0.003 + p.sx * 0.01) * 1.5;
+              y = p.ty + Math.cos(now * 0.004 + p.sy * 0.01) * 1.5;
+            } else if (isCross) {
+              const ct = Math.min(1, (age - FLY_END) / (CROSS_END - FLY_END));
+              x = p.cx * (1 - ct) + p.tx * ct;
+              y = p.cy * (1 - ct) + p.ty * ct;
+            } else {
+              const t = Math.min(1, (p.elapsed - p.delay) / p.duration);
+              const e = easeOutCubic(t);
+              const inv = 1 - e;
+              x = inv * inv * p.sx + 2 * inv * e * p.cx + e * e * p.tx;
+              y = inv * inv * p.sy + 2 * inv * e * p.cy + e * e * p.ty;
+            }
+
+            p.trail.push({ x, y });
+            if (p.trail.length > p.trailLen) p.trail.shift();
+
+            ctx.globalAlpha = 1;
+            if (p.trail.length > 1) {
+              ctx.strokeStyle = p.color;
+              ctx.lineWidth = p.size * 0.5;
+              ctx.lineCap = 'round';
+              ctx.beginPath();
+              ctx.moveTo(p.trail[0].x, p.trail[0].y);
+              for (let k = 1; k < p.trail.length; k++) {
+                ctx.lineTo(p.trail[k].x, p.trail[k].y);
+              }
+              ctx.stroke();
+            }
+            ctx.fillStyle = p.color;
+            ctx.beginPath();
+            ctx.arc(x, y, p.size, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          if (isStable) {
+            for (const sp of tf.sparks) {
+              const sx = sp.baseX + Math.sin(now * 0.005 * sp.speed + sp.phase) * 3;
+              const sy = sp.baseY + Math.cos(now * 0.006 * sp.speed + sp.phase) * 3;
+              const alpha = 0.5 + 0.5 * Math.sin(now * 0.008 * sp.speed + sp.phase);
+              ctx.globalAlpha = Math.max(0, alpha);
+              ctx.fillStyle = sp.color;
+              ctx.beginPath();
+              ctx.arc(sx, sy, sp.size, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+          }
+        }
+
+        if (age >= STABLE_END) {
+          if (!tf.fadeInit) {
+            tf.fadeInit = true;
+            for (const p of tf.particles) {
+              tf.fadeParticles.push({
+                x: p.tx,
+                y: p.ty,
+                vx: (Math.random() - 0.5) * 0.8,
+                vy: -0.3 - Math.random() * 0.6,
+                size: p.size * (0.5 + Math.random() * 0.3),
+                color: p.color,
+                trail: [],
+              });
+            }
+          }
+
+          const fadeT = Math.min(1, (age - STABLE_END) / (FADE_END - STABLE_END));
+          const fadeAlpha = 1 - fadeT;
+
+          for (let j = tf.fadeParticles.length - 1; j >= 0; j--) {
+            const fp = tf.fadeParticles[j];
+            fp.trail.push({ x: fp.x, y: fp.y });
+            if (fp.trail.length > 6) fp.trail.shift();
+            fp.vx *= 0.99;
+            fp.vy += 0.008;
+            fp.x += fp.vx;
+            fp.y += fp.vy;
+
+            ctx.globalAlpha = fadeAlpha * 0.8;
+            if (fp.trail.length > 1) {
+              ctx.strokeStyle = fp.color;
+              ctx.lineWidth = fp.size * 0.4;
+              ctx.beginPath();
+              ctx.moveTo(fp.trail[0].x, fp.trail[0].y);
+              for (let k = 1; k < fp.trail.length; k++) {
+                ctx.lineTo(fp.trail[k].x, fp.trail[k].y);
+              }
+              ctx.stroke();
+            }
+            ctx.fillStyle = fp.color;
+            ctx.beginPath();
+            ctx.arc(fp.x, fp.y, fp.size, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+
+          if (age >= FADE_END) {
+            stateRef.current.textFireworks.splice(i, 1);
+          }
+        }
+      }
+
+      // ===== 处理 Mars 粒子 =====
+      for (let i = stateRef.current.mars.length - 1; i >= 0; i--) {
+        const m = stateRef.current.mars[i];
+        m.elapsed += dt;
+        if (m.elapsed < m.delay) continue;
+
+        const t = Math.min(1, (m.elapsed - m.delay) / m.duration);
+        const e = easeOutCubic(t);
+        const inv = 1 - e;
+        const x = inv * inv * m.sx + 2 * inv * e * m.cx + e * e * m.tx;
+        const y = inv * inv * m.sy + 2 * inv * e * m.cy + e * e * m.ty;
+
+        m.trail.push({ x, y });
+        if (m.trail.length > 8) m.trail.shift();
+
+        ctx.globalAlpha = 1;
+        if (m.trail.length > 1) {
+          ctx.strokeStyle = m.color;
+          ctx.lineWidth = m.size * 0.6;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(m.trail[0].x, m.trail[0].y);
+          for (let k = 1; k < m.trail.length; k++) {
+            ctx.lineTo(m.trail[k].x, m.trail[k].y);
+          }
+          ctx.stroke();
+        }
+        ctx.fillStyle = m.color;
+        ctx.beginPath();
+        ctx.arc(x, y, m.size, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (t >= 1) {
+          stateRef.current.bursts.push(...createMainBurst(m.tx, m.ty));
+          if (m.isMain && m.targetEl) {
+            const bState = stateRef.current.blocks[m.blockIndex];
+            if (bState && !bState.mainLanded) {
+              bState.mainLanded = true;
+              triggerFlyIn(bState.el, m.tx, m.ty);
+            }
+          }
+          stateRef.current.mars.splice(i, 1);
+        }
+      }
+
+      // ===== 处理 bursts 粒子 =====
+      for (let i = stateRef.current.bursts.length - 1; i >= 0; i--) {
+        const p = stateRef.current.bursts[i];
+        p.trail.push({ x: p.x, y: p.y });
+        if (p.trail.length > p.trailLen) p.trail.shift();
+
+        p.vx *= p.drag;
+        p.vy *= p.drag;
+        p.vy += p.gravity;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.alpha -= p.decay;
+
+        if (p.alpha <= 0) {
+          stateRef.current.bursts.splice(i, 1);
+          continue;
+        }
+
+        ctx.globalAlpha = Math.max(0, p.alpha);
+        if (p.trailLen > 0 && p.trail.length > 1) {
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = p.size * 0.6;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(p.trail[0].x, p.trail[0].y);
+          for (let k = 1; k < p.trail.length; k++) {
+            ctx.lineTo(p.trail[k].x, p.trail[k].y);
+          }
+          ctx.stroke();
+        }
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      // ===== 处理 flashes =====
+      for (let i = stateRef.current.flashes.length - 1; i >= 0; i--) {
+        const f = stateRef.current.flashes[i];
+        const t = (now - f.bornAt) / 1000 / f.life;
+        if (t >= 1) {
+          stateRef.current.flashes.splice(i, 1);
+          continue;
+        }
+        const radius = f.size * (1 + t * 3);
+        const alpha = (1 - t) * 0.6;
+        const grad = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, radius);
+        grad.addColorStop(0, f.color);
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      raf = requestAnimationFrame(loop);
+    };
+
+    raf = requestAnimationFrame(loop);
+
+    return () => {
+      stopped = true;
+      cancelAnimationFrame(raf);
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('resize', resize);
+    };
+  }, []);
+
+  return (
+    <div className="relative min-h-screen bg-gradient-to-b from-[#0a0a1f] via-[#1a1033] to-[#0a0a1f] text-white overflow-hidden">
+      <canvas ref={canvasRef} className="fixed inset-0 pointer-events-none z-0" />
+
+      <div ref={contentRef} className="relative z-10 max-w-3xl mx-auto px-4 py-12">
+        {eggBanner && (
+          <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-gradient-to-r from-yellow-400 to-pink-500 text-black font-bold px-6 py-3 rounded-full shadow-lg">
+            {eggBanner}
+          </div>
+        )}
+
+        <h1 className="text-4xl font-black text-center mb-2 bg-gradient-to-r from-yellow-300 via-pink-400 to-purple-400 bg-clip-text text-transparent">
+          下载中心
+        </h1>
+
+        <div className="text-center mb-8">
+          <p className="text-sm text-white/60 mb-3">
+            {celebrating ? '🎊 新年快乐！' : '距离元旦还有'}
+          </p>
+          <div className="flex justify-center gap-4">
+            {[
+              { label: '天', value: countdown.days },
+              { label: '时', value: countdown.hours },
+              { label: '分', value: countdown.minutes },
+              { label: '秒', value: countdown.seconds },
+            ].map(({ label, value }) => (
+              <div key={label} className="text-center">
+                <div className="text-3xl font-black tabular-nums text-yellow-300">
+                  {String(value).padStart(2, '0')}
+                </div>
+                <div className="text-xs text-white/40">{label}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="text-center mb-8">
+          <button
+            onClick={startPreview}
+            className="px-6 py-2.5 rounded-full bg-gradient-to-r from-yellow-400 to-pink-500 text-black font-bold hover:scale-105 transition-transform active:scale-95"
+          >
+            {previewCountdown !== null
+              ? `倒计时 ${previewCountdown}...`
+              : '🎆 预览烟花'}
+          </button>
+        </div>
+
+        <div className="space-y-4">
+          {apps.map(app => (
+            <div
+              key={app.id}
+              data-fw
+              className="bg-white/5 backdrop-blur border border-white/10 rounded-xl p-5 hover:border-yellow-400/30 transition-colors"
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex-1">
+                  <div className="flex items-center gap-2 mb-1">
+                    <h3 className="font-bold text-lg">{app.name}</h3>
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-yellow-400/20 text-yellow-300">
+                      v{app.version}
+                    </span>
+                    {app.size && (
+                      <span className="text-xs text-white/40">{app.size}</span>
+                    )}
+                  </div>
+                  {app.description && (
+                    <p className="text-sm text-white/60 mb-2">{app.description}</p>
+                  )}
+                  {app.changelog && (
+                    <p className="text-xs text-white/40">{app.changelog}</p>
+                  )}
+                </div>
+                <a
+                  href={app.download_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="shrink-0 px-4 py-2 rounded-lg bg-gradient-to-r from-yellow-400 to-pink-500 text-black font-bold text-sm hover:scale-105 transition-transform"
+                >
+                  下载
+                </a>
+              </div>
+            </div>
+          ))}
+
+          {apps.length === 0 && (
+            <div className="text-center text-white/40 py-12">暂无应用</div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
