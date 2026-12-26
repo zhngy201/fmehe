@@ -16,9 +16,8 @@ const tpc = new Map();
 const tic = new Map();
 
 let ac = null;
-let master = null;
 let boomCount = 0;
-const buffers = { boom: [], rise: [], tick: [] };
+const buffers = { boom: [], rise: [], tick: [], bell: [] };
 let soundsLoaded = false;
 let loadingSounds = false;
 
@@ -28,24 +27,9 @@ function audio() {
     const C = window.AudioContext || window.webkitAudioContext;
     if (!C) return null;
     ac = new C();
-    const comp = ac.createDynamicsCompressor();
-    comp.threshold.value = -12;
-    comp.knee.value = 6;
-    comp.ratio.value = 4;
-    comp.attack.value = 0.003;
-    comp.release.value = 0.15;
-    const mg = ac.createGain();
-    mg.gain.value = 0.9;
-    comp.connect(mg);
-    mg.connect(ac.destination);
-    master = comp;
   }
   if (ac.state === 'suspended') ac.resume().catch(() => {});
   return ac;
-}
-
-function out(c) {
-  return master || c.destination;
 }
 
 async function loadSounds() {
@@ -58,6 +42,7 @@ async function loadSounds() {
     ['boom', ['/sounds/boom1.mp3','/sounds/boom2.mp3','/sounds/boom3.mp3']],
     ['rise', ['/sounds/rise1.mp3']],
     ['tick', ['/sounds/tick.mp3']],
+    ['bell', ['/sounds/bell.mp3']],
   ];
 
   for (const [name, urls] of list) {
@@ -96,7 +81,7 @@ function playBuf(name, opts = {}) {
   } else {
     src.connect(g);
   }
-  g.connect(out(c));
+  g.connect(c.destination);
   src.start(c.currentTime + (opts.delay ?? 0));
   return true;
 }
@@ -108,76 +93,37 @@ function sTick() {
   const o = c.createOscillator();
   const g = c.createGain();
   o.type = 'sine';
-  o.frequency.setValueAtTime(1300, t);
-  o.frequency.exponentialRampToValueAtTime(720, t + 0.025);
+  o.frequency.setValueAtTime(1250, t);
+  o.frequency.exponentialRampToValueAtTime(700, t + 0.025);
   g.gain.setValueAtTime(0, t);
   g.gain.linearRampToValueAtTime(0.055, t + 0.003);
   g.gain.exponentialRampToValueAtTime(0.0001, t + 0.065);
-  o.connect(g);
-  g.connect(out(c));
-  o.start(t);
-  o.stop(t + 0.08);
+  o.connect(g); g.connect(c.destination);
+  o.start(t); o.stop(t + 0.08);
 }
 
 function sRise(pan = 0) {
   if (playBuf('rise', { gain: 0.35, pan, rate: 0.9 + Math.random() * 0.2 })) return;
   const c = audio(); if (!c) return;
   const t = c.currentTime;
-  const dest = out(c);
-  let dest2 = dest;
-  if (c.createStereoPanner) {
-    const p = c.createStereoPanner();
-    p.pan.value = Math.max(-1, Math.min(1, pan + 0.25));
-    p.connect(dest);
-    dest2 = p;
-  }
-  const dur = 0.55 + Math.random() * 0.15;
-  const len = Math.floor(c.sampleRate * (dur + 0.15));
+  const len = c.sampleRate * 0.6;
   const buf = c.createBuffer(1, len, c.sampleRate);
   const d = buf.getChannelData(0);
   for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
 
-  {
-    const src = c.createBufferSource(); src.buffer = buf;
-    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 3;
-    bp.frequency.setValueAtTime(380, t);
-    bp.frequency.exponentialRampToValueAtTime(2600, t + dur);
-    const g = c.createGain();
-    g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(0.035, t + 0.1);
-    g.gain.linearRampToValueAtTime(0.02, t + dur - 0.05);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    src.connect(bp); bp.connect(g); g.connect(dest);
-    src.start(t); src.stop(t + dur + 0.1);
-  }
-
-  {
-    const src = c.createBufferSource(); src.buffer = buf;
-    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 5;
-    bp.frequency.setValueAtTime(420, t);
-    bp.frequency.exponentialRampToValueAtTime(2900, t + dur);
-    const lfo = c.createOscillator(); const lg = c.createGain();
-    lfo.type = 'sine'; lfo.frequency.value = 18 + Math.random() * 8; lg.gain.value = 60;
-    lfo.connect(lg); lg.connect(bp.frequency);
-    lfo.start(t); lfo.stop(t + dur + 0.1);
-    const g = c.createGain();
-    g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(0.022, t + 0.15);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    src.connect(bp); bp.connect(g); g.connect(dest2);
-    src.start(t); src.stop(t + dur + 0.1);
-  }
-
-  {
-    const src = c.createBufferSource(); src.buffer = buf;
-    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 5000;
-    const g = c.createGain();
-    g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(0.008, t + 0.1);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    src.connect(hp); hp.connect(g); g.connect(dest);
-    src.start(t); src.stop(t + dur + 0.1);
-  }
+  const src = c.createBufferSource();
+  src.buffer = buf;
+  const bp = c.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.Q.value = 4;
+  bp.frequency.setValueAtTime(450, t);
+  bp.frequency.exponentialRampToValueAtTime(2400, t + 0.55);
+  const g = c.createGain();
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(0.03, t + 0.12);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.62);
+  src.connect(bp); bp.connect(g); g.connect(c.destination);
+  src.start(t); src.stop(t + 0.65);
 }
 
 function sBoom(pan = 0) {
@@ -185,114 +131,62 @@ function sBoom(pan = 0) {
   boomCount++;
 
   const ok = playBuf('boom', {
-    gain: 0.55 + Math.random() * 0.25, pan, rate: 0.9 + Math.random() * 0.2,
+    gain: 0.55 + Math.random() * 0.25,
+    pan,
+    rate: 0.9 + Math.random() * 0.2,
   });
 
   if (!ok) {
     const c = audio();
     if (!c) { boomCount--; return; }
     const t = c.currentTime;
-    const dest = out(c);
-    const rnd = Math.random;
 
-    let destL = dest, destR = dest;
-    if (c.createStereoPanner) {
-      const pL = c.createStereoPanner(); pL.pan.value = Math.max(-1, pan - 0.15); pL.connect(dest);
-      const pR = c.createStereoPanner(); pR.pan.value = Math.min(1, pan + 0.15); pR.connect(dest);
-      destL = pL; destR = pR;
-    }
+    const o = c.createOscillator();
+    const g = c.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(70 + Math.random() * 45, t);
+    o.frequency.exponentialRampToValueAtTime(26, t + 0.5);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.3, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.65);
+    o.connect(g); g.connect(c.destination);
+    o.start(t); o.stop(t + 0.7);
 
-    [42, 68, 105].forEach((f, i) => {
-      const o = c.createOscillator(); const g = c.createGain();
-      o.type = 'sine';
-      o.frequency.setValueAtTime(f * (0.9 + rnd() * 0.2), t);
-      o.frequency.exponentialRampToValueAtTime(f * 0.45, t + 0.55 + rnd() * 0.2);
-      g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime([0.28,0.22,0.16][i], t + 0.008);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.55 + rnd() * 0.2);
-      o.connect(g); g.connect(i === 0 ? dest : (i % 2 === 0 ? destL : destR));
-      o.start(t); o.stop(t + 0.75);
-    });
+    const len = c.sampleRate * 0.8;
+    const buf = c.createBuffer(1, len, c.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
 
-    {
-      const o = c.createOscillator(); const g = c.createGain();
-      o.type = 'triangle';
-      o.frequency.setValueAtTime(140 + rnd() * 40, t);
-      o.frequency.exponentialRampToValueAtTime(50, t + 0.35);
-      g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime(0.14, t + 0.005);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.4);
-      o.connect(g); g.connect(dest);
-      o.start(t); o.stop(t + 0.42);
-    }
+    const src = c.createBufferSource();
+    src.buffer = buf;
+    const lp = c.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 0.9;
+    lp.frequency.setValueAtTime(4200, t);
+    lp.frequency.exponentialRampToValueAtTime(420, t + 0.5);
+    const ng = c.createGain();
+    ng.gain.setValueAtTime(0, t);
+    ng.gain.linearRampToValueAtTime(0.26, t + 0.01);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.75);
+    src.connect(lp); lp.connect(ng); ng.connect(c.destination);
+    src.start(t); src.stop(t + 0.8);
 
-    {
-      const len = Math.floor(c.sampleRate * 0.06);
-      const nb = c.createBuffer(1, len, c.sampleRate);
-      const nd = nb.getChannelData(0);
-      for (let i = 0; i < len; i++) nd[i] = rnd() * 2 - 1;
-      const src = c.createBufferSource(); src.buffer = nb;
-      const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 3000 + rnd() * 1500;
-      const g = c.createGain();
-      g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime(0.18, t + 0.002);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
-      src.connect(hp); hp.connect(g); g.connect(dest);
-      src.start(t); src.stop(t + 0.07);
-    }
-
-    {
-      const len = Math.floor(c.sampleRate * 1.0);
-      const nb = c.createBuffer(1, len, c.sampleRate);
-      const nd = nb.getChannelData(0);
-      for (let i = 0; i < len; i++) nd[i] = rnd() * 2 - 1;
-      [destL, destR].forEach((d2, idx) => {
-        const src = c.createBufferSource(); src.buffer = nb;
-        const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.8;
-        lp.frequency.setValueAtTime(4500 + (idx === 0 ? 800 : -800) + rnd() * 500, t);
-        lp.frequency.exponentialRampToValueAtTime(320 + rnd() * 80, t + 0.55 + rnd() * 0.15);
-        const g = c.createGain();
-        g.gain.setValueAtTime(0, t);
-        g.gain.linearRampToValueAtTime(0.22, t + 0.01);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.75 + rnd() * 0.2);
-        src.connect(lp); lp.connect(g); g.connect(d2);
-        src.start(t + (idx === 0 ? 0 : 0.012)); src.stop(t + 1.0);
-      });
-    }
-
-    const pops = 6 + Math.floor(rnd() * 6);
+    const pops = 5 + Math.floor(Math.random() * 5);
     for (let i = 0; i < pops; i++) {
-      const dt2 = 0.05 + rnd() * 0.7;
-      const at = t + dt2;
-      const len = Math.floor(c.sampleRate * (0.03 + rnd() * 0.04));
-      const pb = c.createBuffer(1, len, c.sampleRate);
-      const pd = pb.getChannelData(0);
-      for (let j = 0; j < len; j++) pd[j] = rnd() * 2 - 1;
-      const src = c.createBufferSource(); src.buffer = pb;
-      const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2400 + rnd() * 2800;
-      const g = c.createGain();
-      const amp = 0.07 * (1 - dt2 * 0.75) * (0.6 + rnd() * 0.5);
-      g.gain.setValueAtTime(0, at);
-      g.gain.linearRampToValueAtTime(Math.max(0.008, amp), at + 0.003);
-      g.gain.exponentialRampToValueAtTime(0.0001, at + 0.02 + rnd() * 0.04);
-      src.connect(hp); hp.connect(g); g.connect(i % 2 === 0 ? destL : destR);
-      src.start(at); src.stop(at + 0.08);
-    }
-
-    {
-      const len = Math.floor(c.sampleRate * 1.8);
-      const nb = c.createBuffer(1, len, c.sampleRate);
-      const nd = nb.getChannelData(0);
-      for (let i = 0; i < len; i++) nd[i] = rnd() * 2 - 1;
-      const src = c.createBufferSource(); src.buffer = nb;
-      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 3500 + rnd() * 1500; bp.Q.value = 1.5;
-      const g = c.createGain();
-      const delay = 0.25 + rnd() * 0.15;
-      g.gain.setValueAtTime(0, t + delay);
-      g.gain.linearRampToValueAtTime(0.035, t + delay + 0.15);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + delay + 1.6);
-      src.connect(bp); bp.connect(g); g.connect(dest);
-      src.start(t + delay); src.stop(t + delay + 1.8);
+      const dt = 0.06 + Math.random() * 0.55;
+      const at = t + dt;
+      const s2 = c.createBufferSource();
+      s2.buffer = buf;
+      const hp = c.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 2200 + Math.random() * 2200;
+      const g2 = c.createGain();
+      const amp = 0.09 * (1 - dt * 0.8) * (0.6 + Math.random() * 0.4);
+      g2.gain.setValueAtTime(0, at);
+      g2.gain.linearRampToValueAtTime(Math.max(0.01, amp), at + 0.004);
+      g2.gain.exponentialRampToValueAtTime(0.0001, at + 0.025 + Math.random() * 0.04);
+      s2.connect(hp); hp.connect(g2); g2.connect(c.destination);
+      s2.start(at); s2.stop(at + 0.1);
     }
   }
 
@@ -302,6 +196,7 @@ function sBoom(pan = 0) {
 function textImages(text, w, h, cx, cy, cd) {
   const k = text+'|'+w+'|'+h+'|'+Math.round(cx)+'|'+Math.round(cy)+(cd?'c':'b');
   const hit = tic.get(k); if (hit) return hit;
+
   const mw = cd ? Math.min(w*0.42,460) : Math.min(w*0.68,720);
   const fs = cd ? Math.min(mw,360) : Math.min(mw/Math.max(1,text.length),122);
   const f = `900 ${fs}px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif`;
@@ -339,6 +234,7 @@ function textImages(text, w, h, cx, cy, cd) {
 function textPoints(text, w, h, cx, cy, cd) {
   const k = text+'|'+w+'|'+h+'|'+Math.round(cx)+'|'+Math.round(cy)+(cd?'c':'b');
   const hit = tpc.get(k); if (hit) return hit;
+
   const mw = cd ? Math.min(w*0.42,460) : Math.min(w*0.68,720);
   const fs = cd ? Math.min(mw,360) : Math.min(mw/Math.max(1,text.length),122);
   const off = document.createElement('canvas');
@@ -392,15 +288,15 @@ export default function DownloadPage() {
   const S = useRef({
     bursts: [], mars: [], flashes: [], ripples: [], confetti: [],
     bgFw: [], textFw: [],
-    bgAccum: 0,
-    bgLimit: 3, dense: false,
+    nextBg: Infinity, bgLimit: 3, dense: false,
     ready: false,
     spawnText: null, spawnCount: null, spawnMidnight: null, triggerEntry: null,
   });
 
   const now0 = new Date();
   const newYearNum = now0.getMonth()===0 && now0.getDate()===1
-    ? now0.getFullYear() : now0.getFullYear() + 1;
+    ? now0.getFullYear()
+    : now0.getFullYear() + 1;
 
   useEffect(() => {
     loadSounds();
@@ -448,23 +344,11 @@ export default function DownloadPage() {
     setEgg(true);
     setClicked(true);
     lastSecRef.current = -1;
-
-    // 强制所有 [data-fw] 元素立即可见（避免内容重新飞入导致消失，也避免未点过屏幕时内容隐藏）
-    if (contentRef.current) {
-      contentRef.current.querySelectorAll('[data-fw]').forEach(el => {
-        el.style.transition = 'none';
-        el.style.opacity = '1';
-        el.style.transform = 'none';
-        el.style.pointerEvents = 'auto';
-      });
-    }
-
     const mobile = typeof window !== 'undefined' && window.innerWidth < 640;
     S.current.dense = true;
-    S.current.bgLimit = mobile ? 18 : 24;
-    S.current.bgAccum = 0;
+    S.current.bgLimit = mobile ? 14 : 18;
 
-    S.current.spawnMidnight?.();
+    S.current.triggerEntry?.(window.innerWidth/2, window.innerHeight*0.42, true);
 
     setBanner(txt || `🎊 ${newYearNum} 新年快乐！`);
     setTimeout(() => setBanner(''), 10000);
@@ -476,6 +360,8 @@ export default function DownloadPage() {
         setTimeout(() => sBoom(0), 200);
       } catch {}
     }
+
+    S.current.spawnMidnight?.();
   };
 
   useEffect(() => {
@@ -555,7 +441,6 @@ export default function DownloadPage() {
     setPreviewNum(10);
     S.current.dense = true;
     S.current.bgLimit = 6;
-    S.current.bgAccum = 0;
     S.current.triggerEntry(window.innerWidth/2, window.innerHeight*0.42, true);
 
     const fire = (n) => {
@@ -607,6 +492,7 @@ export default function DownloadPage() {
     resize();
     window.addEventListener('resize', resize);
 
+    S.current.nextBg = performance.now() + 300;
     const ease = t => 1 - Math.pow(1-t, 3);
     const isMobile = () => W < 640;
 
@@ -691,6 +577,7 @@ export default function DownloadPage() {
           add(a, 4.4, i%2===0?m:s2, 1.9+Math.random()*0.6, 0.014+Math.random()*0.004, 2, 0.024, 0.988);
         }
       }
+
       for (let i=0; i<6; i++) {
         const a = Math.PI*2*i/6 + Math.random()*0.3;
         add(a, 0.7+Math.random()*0.5, '#fff', 2, 0.032+Math.random()*0.015, 0, 0.02, 0.95);
@@ -718,7 +605,13 @@ export default function DownloadPage() {
       const kinds = ['peony','chrys','willow','ring','heart'];
       const kind = kinds[Math.floor(Math.random()*kinds.length)];
       const sx = W*(0.12+Math.random()*0.76);
-      pushBg(sx, H+10, sx+(Math.random()-0.5)*180, H*(0.14+Math.random()*0.26), 0.65+Math.random()*0.3, kind);
+      pushBg(
+        sx, H+10,
+        sx+(Math.random()-0.5)*180,
+        H*(0.14+Math.random()*0.26),
+        0.65+Math.random()*0.3,
+        kind
+      );
     };
 
     const flyIn = (el, lx, ly) => {
@@ -751,12 +644,16 @@ export default function DownloadPage() {
       if (isCd) {
         [[-W*0.24, H*0.04], [W*0.24, H*0.04]].forEach(([ox,oy]) => {
           const sx = Math.max(20, Math.min(W-20, cx+ox));
-          pushBg(sx, H+10, sx+(Math.random()-0.5)*80, Math.max(70, cy+oy), 0.55+Math.random()*0.15, Math.random()<0.5?'peony':'chrys');
+          pushBg(sx, H+10, sx+(Math.random()-0.5)*80, Math.max(70, cy+oy),
+            0.55+Math.random()*0.15,
+            Math.random()<0.5?'peony':'chrys');
         });
       } else {
         [[-W*0.26,-H*0.02],[W*0.26,-H*0.02],[0,-H*0.12]].forEach(([ox,oy]) => {
           const sx = Math.max(20, Math.min(W-20, cx+ox));
-          pushBg(sx, H+10, sx+(Math.random()-0.5)*80, Math.max(70, cy+oy), 0.85+Math.random()*0.2, 'peony');
+          pushBg(sx, H+10, sx+(Math.random()-0.5)*80, Math.max(70, cy+oy),
+            0.85+Math.random()*0.2,
+            'peony');
         });
       }
 
@@ -807,6 +704,7 @@ export default function DownloadPage() {
         life: isCd?0.45:0.9, size: isCd?90:130,
       });
 
+      S.current.nextBg = performance.now() + (isCd?220:800);
       if (isCd) {
         S.current.dense = true;
         S.current.bgLimit = Math.max(S.current.bgLimit, 6);
@@ -823,10 +721,15 @@ export default function DownloadPage() {
       if (force) {
         S.current.dense = true;
         S.current.bgLimit = Math.max(S.current.bgLimit, 6);
-        S.current.bgAccum = 0;
         for (let k=0; k<3; k++) {
           const sx = W*(0.25+k*0.25+(Math.random()-0.5)*0.08);
-          pushBg(sx, H+10, sx+(Math.random()-0.5)*100, H*(0.2+Math.random()*0.12), 0.55+Math.random()*0.15, k===1?'heart':(k===0?'peony':'chrys'));
+          pushBg(
+            sx, H+10,
+            sx+(Math.random()-0.5)*100,
+            H*(0.2+Math.random()*0.12),
+            0.55+Math.random()*0.15,
+            k===1?'heart':(k===0?'peony':'chrys')
+          );
         }
       }
 
@@ -847,35 +750,33 @@ export default function DownloadPage() {
           size: 5, trail: [], targetEl: el, isMain: true, idx: i,
         });
       });
+
+      S.current.nextBg = performance.now() + 120;
     };
 
     const spawnMidnight = () => {
       const mobile = isMobile();
       S.current.dense = true;
-      S.current.bgLimit = mobile ? 18 : 24;
-      S.current.bgAccum = 0;
-
+      S.current.bgLimit = mobile ? 14 : 18;
       const now = performance.now();
+      S.current.nextBg = now + 20;
       const cx = W/2, cy = H*0.36;
 
-      // 1. 立即 5 朵爆炸（不带上升，直接在爆点展开）
-      const kinds = ['peony','chrys','willow','heart','ring'];
-      for (let k = 0; k < 5; k++) {
-        const ex = W * (0.15 + k * 0.175) + (Math.random() - 0.5) * 60;
-        const ey = H * (0.18 + Math.random() * 0.16);
-        S.current.bursts.push(...mkBg(ex, ey, kinds[k % kinds.length]));
-        S.current.flashes.push({ x: ex, y: ey, color: '#FFF7D6', bornAt: now, life: 0.7, size: 180 });
+      for (let k = 0; k < 3; k++) {
+        const ex = W * (0.28 + k * 0.22) + (Math.random() - 0.5) * 60;
+        const ey = H * (0.22 + Math.random() * 0.14);
+        const kind = k === 1 ? 'heart' : (k === 0 ? 'peony' : 'chrys');
+        S.current.bursts.push(...mkBg(ex, ey, kind));
+        S.current.flashes.push({ x: ex, y: ey, color: '#FFF7D6', bornAt: now, life: 0.6, size: 140 });
       }
-      S.current.flashes.push({ x: cx, y: cy, color: '#FFF7D6', bornAt: now, life: 1.2, size: 380 });
+      S.current.flashes.push({ x: cx, y: cy, color: '#FFF7D6', bornAt: now, life: 1.0, size: 320 });
 
-      // 2. 波纹
       S.current.ripples.push({ x:cx, y:cy, color:'#FFE8A3', bornAt:now, life:1.8, maxR:Math.max(W,H)*0.55 });
       setTimeout(() => S.current.ripples.push({
         x:cx, y:cy, color:'#FFB7C5', bornAt:performance.now(), life:1.6, maxR:Math.max(W,H)*0.45
       }), 180);
 
-      // 3. 彩带
-      const cfCount = mobile ? 120 : 220;
+      const cfCount = mobile ? 100 : 200;
       for (let i=0; i<cfCount; i++) {
         S.current.confetti.push({
           x: Math.random()*W,
@@ -892,32 +793,43 @@ export default function DownloadPage() {
         });
       }
 
-      // 4. 同步 push 8 发 pushBg（不用延迟）
-      const kindsBg = ['peony','chrys','willow','heart','ring'];
-      for (let k = 0; k < 8; k++) {
-        const px = 0.15 + k * 0.1;
-        const sx = W * px;
-        pushBg(sx, H+10, sx+(Math.random()-0.5)*200, H*(0.14+Math.random()*0.24), 0.55+Math.random()*0.2, kindsBg[k % kindsBg.length]);
-      }
-
-      // 5. 立刻文字
-      spawnTextBase('新年快乐', false);
-
-      // 6. 定时器追加 20 发（每 500ms 一发，铺 10s）
       midnightTimers.current.forEach(t => clearTimeout(t));
       const timers = [];
-      for (let i = 0; i < 20; i++) {
+
+      const salvo = [
+        [0.2,'willow',0],   [0.5,'peony',60],   [0.8,'willow',120],
+        [0.35,'chrys',180], [0.65,'heart',260], [0.5,'ring',340],
+        [0.15,'peony',420], [0.85,'chrys',480], [0.3,'heart',560],
+        [0.7,'willow',640], [0.5,'chrys',720],  [0.25,'ring',800],
+      ];
+      salvo.forEach(([px, kind, dl]) => {
         timers.push(setTimeout(() => {
-          const sx = W * (0.1 + Math.random() * 0.8);
-          pushBg(sx, H+10, sx+(Math.random()-0.5)*160, H*(0.14+Math.random()*0.24), 0.6+Math.random()*0.25, kindsBg[Math.floor(Math.random()*kindsBg.length)]);
-        }, 500 + i * 500));
+          const sx = W*px;
+          pushBg(
+            sx, H+10,
+            sx+(Math.random()-0.5)*160,
+            H*(0.16+Math.random()*0.2),
+            0.65+Math.random()*0.22,
+            kind
+          );
+        }, dl));
+      });
+
+      spawnTextBase('新年快乐', false);
+
+      const bgCount = mobile ? 24 : 36;
+      for (let i=0; i<bgCount; i++) {
+        timers.push(setTimeout(() => {
+          if (S.current.bgFw.length < S.current.bgLimit) spawnBg();
+        }, 500+i*420));
       }
 
-      // 7. 20s 后恢复
       timers.push(setTimeout(() => {
         S.current.dense = false;
         S.current.bgLimit = mobile ? 6 : 8;
+        S.current.nextBg = performance.now() + 300;
       }, 20000));
+
       midnightTimers.current = timers;
     };
 
@@ -962,14 +874,10 @@ export default function DownloadPage() {
       ctx.clearRect(0,0,W,H);
       ctx.globalCompositeOperation = 'lighter';
 
-      // 关键：不用绝对时间比较，改用帧内累加，彻底避免 performance.now() 与 rAF now 偏移导致的 spawnBg 永久失效
-      S.current.bgAccum += dt;
-      const thresh = S.current.dense ? 0.22 : 0.65;
-      if (S.current.bgAccum >= thresh) {
-        S.current.bgAccum = 0;
-        if (S.current.bgFw.length < S.current.bgLimit) {
-          spawnBg();
-        }
+      if (now >= S.current.nextBg) {
+        spawnBg();
+        S.current.nextBg =
+          now + (S.current.dense?240:680) + Math.random()*(S.current.dense?220:480);
       }
 
       for (let i=S.current.ripples.length-1; i>=0; i--) {
