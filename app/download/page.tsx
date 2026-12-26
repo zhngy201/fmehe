@@ -271,7 +271,7 @@ function textPoints(text, w, h, cx, cy, cd) {
     for (let x=0; x<w; x+=st)
       if (d[(y*w+x)*4+3] > 90) raw.push({x,y});
 
-  const lim = cd ? 220 : 480;
+  const lim = cd ? (w < 640 ? 140 : 220) : (w < 640 ? 320 : 480);
   let pts = raw;
   if (raw.length > lim) {
     pts = [];
@@ -362,8 +362,9 @@ export default function DownloadPage() {
     setEgg(true);
     setClicked(true);
     lastSecRef.current = -1;
+    const mobile = typeof window !== 'undefined' && window.innerWidth < 640;
     S.current.dense = true;
-    S.current.bgLimit = 8;
+    S.current.bgLimit = mobile ? 7 : 10;
 
     if (!startedRef.current) {
       startedRef.current = true;
@@ -506,12 +507,14 @@ export default function DownloadPage() {
 
     S.current.nextBg = performance.now() + 300;
     const ease = t => 1 - Math.pow(1-t, 3);
+    const isMobile = () => W < 640;
 
     const mkMain = (x, y) => {
       const arr = [];
       const m = PAL[Math.floor(Math.random()*PAL.length)];
-      for (let i=0; i<26; i++) {
-        const a = Math.PI*2*i/26 + Math.random()*0.2;
+      const cnt = isMobile() ? 18 : 26;
+      for (let i=0; i<cnt; i++) {
+        const a = Math.PI*2*i/cnt + Math.random()*0.2;
         const sp = 3 + Math.random()*1.6;
         arr.push({
           x, y, vx: Math.cos(a)*sp, vy: Math.sin(a)*sp-0.3,
@@ -539,29 +542,36 @@ export default function DownloadPage() {
       const m = PAL[Math.floor(Math.random()*PAL.length)];
       const s2 = PAL[Math.floor(Math.random()*PAL.length)];
       const arr = [];
+      const mobile = isMobile();
       const add = (a, sp, col, sz, dec, tl, gr, dr) =>
         arr.push({ x, y, vx: Math.cos(a)*sp, vy: Math.sin(a)*sp, alpha:1, decay:dec, color:col, size:sz, gravity:gr, drag:dr, trailLen:tl, trail:[] });
 
       if (kind === 'peony') {
-        [[14,4.6,2.4,0.013,3],[12,3.2,2.0,0.014,2],[10,2.0,1.8,0.015,1]].forEach(([n,sp,sz,dec,tl],li)=>{
+        const layers = mobile
+          ? [[10,4.6,2.2,0.013,3],[8,3.2,1.8,0.014,2],[6,2.0,1.6,0.015,1]]
+          : [[14,4.6,2.4,0.013,3],[12,3.2,2.0,0.014,2],[10,2.0,1.8,0.015,1]];
+        layers.forEach(([n,sp,sz,dec,tl],li)=>{
           for (let i=0; i<n; i++) {
             const a = Math.PI*2*i/n + Math.random()*0.14;
             add(a, sp*(0.92+Math.random()*0.16), li===0?(Math.random()<0.75?m:s2):m, sz+Math.random()*0.8, dec+Math.random()*0.006, tl, 0.03, 0.984);
           }
         });
       } else if (kind === 'chrys') {
-        for (let i=0; i<32; i++) {
-          const a = Math.PI*2*i/32 + Math.random()*0.12;
+        const cnt = mobile ? 22 : 32;
+        for (let i=0; i<cnt; i++) {
+          const a = Math.PI*2*i/cnt + Math.random()*0.12;
           add(a, 2.8+Math.random()*2.2, Math.random()<0.65?m:'#fff', 1.8+Math.random()*0.9, 0.01+Math.random()*0.006, 4, 0.036, 0.986);
         }
       } else if (kind === 'willow') {
-        for (let i=0; i<26; i++) {
-          const a = Math.PI*2*i/26 + Math.random()*0.18;
+        const cnt = mobile ? 18 : 26;
+        for (let i=0; i<cnt; i++) {
+          const a = Math.PI*2*i/cnt + Math.random()*0.18;
           add(a, 2.2+Math.random()*1.4, Math.random()<0.85?'#FFD700':'#FFF2A6', 1.7+Math.random()*0.9, 0.008+Math.random()*0.006, 5, 0.064, 0.992);
         }
       } else if (kind === 'heart') {
-        for (let i=0; i<30; i++) {
-          const t = Math.PI*2*i/30;
+        const cnt = mobile ? 22 : 30;
+        for (let i=0; i<cnt; i++) {
+          const t = Math.PI*2*i/cnt;
           const hx = 16*Math.pow(Math.sin(t),3);
           const hy = -(13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t));
           const sc = 0.24+Math.random()*0.03;
@@ -574,8 +584,9 @@ export default function DownloadPage() {
           });
         }
       } else {
-        for (let i=0; i<26; i++) {
-          const a = Math.PI*2*i/26;
+        const cnt = mobile ? 18 : 26;
+        for (let i=0; i<cnt; i++) {
+          const a = Math.PI*2*i/cnt;
           add(a, 4.4, i%2===0?m:s2, 1.9+Math.random()*0.6, 0.014+Math.random()*0.004, 2, 0.024, 0.988);
         }
       }
@@ -678,7 +689,8 @@ export default function DownloadPage() {
 
       const sparks = [];
       if (!isCd) {
-        for (let i=0; i<130; i++) {
+        const sparkCnt = isMobile() ? 70 : 130;
+        for (let i=0; i<sparkCnt; i++) {
           const p = pts[Math.floor(Math.random()*pts.length)];
           sparks.push({
             bx: p.x, by: p.y, ph: Math.random()*Math.PI*2,
@@ -719,7 +731,7 @@ export default function DownloadPage() {
 
       if (force) {
         S.current.dense = true;
-        S.current.bgLimit = 6;
+        S.current.bgLimit = isMobile() ? 6 : 6;
         for (let k=0; k<3; k++) {
           const sx = W*(0.25+k*0.25+(Math.random()-0.5)*0.08);
           pushBg(
@@ -754,8 +766,9 @@ export default function DownloadPage() {
     };
 
     const spawnMidnight = () => {
+      const mobile = isMobile();
       S.current.dense = true;
-      S.current.bgLimit = 9;
+      S.current.bgLimit = mobile ? 7 : 10;
       const now = performance.now();
       S.current.nextBg = now + 20;
       const cx = W/2, cy = H*0.36;
@@ -767,7 +780,8 @@ export default function DownloadPage() {
 
       S.current.flashes.push({ x:cx, y:cy, color:'#FFF7D6', bornAt:now, life:1.2, size:260 });
 
-      for (let i=0; i<150; i++) {
+      const cfCount = mobile ? 100 : 200;
+      for (let i=0; i<cfCount; i++) {
         S.current.confetti.push({
           x: Math.random()*W,
           y: -20-Math.random()*H*0.3,
@@ -787,16 +801,11 @@ export default function DownloadPage() {
       const timers = [];
 
       const salvo = [
-        [0.2,'willow',0],
-        [0.5,'peony',70],
-        [0.8,'willow',140],
-        [0.35,'chrys',210],
-        [0.65,'heart',300],
-        [0.5,'ring',400],
-        [0.15,'peony',520],
-        [0.85,'chrys',600],
+        [0.2,'willow',0],   [0.5,'peony',60],   [0.8,'willow',120],
+        [0.35,'chrys',180], [0.65,'heart',260], [0.5,'ring',340],
+        [0.15,'peony',420], [0.85,'chrys',480], [0.3,'heart',560],
+        [0.7,'willow',640], [0.5,'chrys',720],  [0.25,'ring',800],
       ];
-
       salvo.forEach(([px, kind, dl]) => {
         timers.push(setTimeout(() => {
           const sx = W*px;
@@ -810,19 +819,21 @@ export default function DownloadPage() {
         }, dl));
       });
 
-      timers.push(setTimeout(() => spawnTextBase('新年快乐', false), 900));
+      // 关键：立刻出“新年快乐”，不再等 900ms
+      spawnTextBase('新年快乐', false);
 
-      for (let i=0; i<22; i++) {
+      const bgCount = mobile ? 24 : 36;
+      for (let i=0; i<bgCount; i++) {
         timers.push(setTimeout(() => {
           if (S.current.bgFw.length < S.current.bgLimit) spawnBg();
-        }, 900+i*420));
+        }, 500+i*420));
       }
 
       timers.push(setTimeout(() => {
         S.current.dense = false;
-        S.current.bgLimit = 4;
+        S.current.bgLimit = mobile ? 3 : 4;
         S.current.nextBg = performance.now() + 400;
-      }, 22000));
+      }, 20000));
 
       midnightTimers.current = timers;
     };
@@ -933,8 +944,9 @@ export default function DownloadPage() {
 
           if (!fw.iDone && now >= fw.iAt) {
             fw.iDone = true;
-            for (let k=0; k<10; k++) {
-              const a = Math.PI*2*k/10 + Math.random()*0.2;
+            const innerCnt = isMobile() ? 6 : 10;
+            for (let k=0; k<innerCnt; k++) {
+              const a = Math.PI*2*k/innerCnt + Math.random()*0.2;
               const sp = 1.4+Math.random()*1.2;
               fw.pts.push({
                 x:fw.tx, y:fw.ty,
@@ -1102,7 +1114,7 @@ export default function DownloadPage() {
           if (age > stableEnd) {
             if (!tf.fadeInit) {
               tf.fadeInit = true;
-              const cnt = Math.min(180, tf.particles.length);
+              const cnt = Math.min(isMobile() ? 100 : 180, tf.particles.length);
               for (let k=0; k<cnt; k++) {
                 const p = tf.particles[Math.floor(Math.random()*tf.particles.length)];
                 tf.fades.push({
@@ -1282,7 +1294,8 @@ export default function DownloadPage() {
   return (
     <>
       <style>{`
-        .ny-root{position:relative;min-height:100vh;overflow-x:hidden;background:radial-gradient(circle at 20% 10%,rgba(55,95,220,.38),transparent 45%),radial-gradient(circle at 80% 20%,rgba(170,80,255,.32),transparent 45%),linear-gradient(180deg,#050716 0%,#0a1030 45%,#150b2e 100%);touch-action:manipulation;color:#fff}
+        .ny-root{position:relative;min-height:100vh;min-height:100dvh;overflow-x:hidden;background:radial-gradient(circle at 20% 10%,rgba(55,95,220,.38),transparent 45%),radial-gradient(circle at 80% 20%,rgba(170,80,255,.32),transparent 45%),linear-gradient(180deg,#050716 0%,#0a1030 45%,#150b2e 100%);touch-action:manipulation;color:#fff}
+        .ny-root .glass{background:linear-gradient(135deg, rgba(255,255,255,.08), rgba(255,255,255,.02)) !important;backdrop-filter:blur(8px) saturate(150%) !important;-webkit-backdrop-filter:blur(8px) saturate(150%) !important;border:1px solid rgba(255,255,255,.16) !important;box-shadow:inset 0 1px 0 rgba(255,255,255,.16), 0 4px 16px rgba(0,0,0,.12) !important}
         .ny-canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
         .ny-stars{position:fixed;inset:0;z-index:1;pointer-events:none;background-image:radial-gradient(1.5px 1.5px at 12% 18%,rgba(255,255,255,.85) 50%,transparent 51%),radial-gradient(1.2px 1.2px at 28% 42%,rgba(255,240,200,.75) 50%,transparent 51%),radial-gradient(1.6px 1.6px at 46% 14%,rgba(190,220,255,.8) 50%,transparent 51%),radial-gradient(1.2px 1.2px at 64% 32%,rgba(255,255,255,.7) 50%,transparent 51%),radial-gradient(1.4px 1.4px at 78% 20%,rgba(255,215,150,.75) 50%,transparent 51%);opacity:.8}
         .ny-aurora{position:fixed;border-radius:50%;filter:blur(95px);opacity:.42;pointer-events:none;z-index:0;animation:nyA 16s ease-in-out infinite alternate}
@@ -1294,13 +1307,21 @@ export default function DownloadPage() {
         .ny-hint{position:fixed;inset:0;z-index:4;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;pointer-events:none;transition:opacity .5s ease}
         .ny-title{font-size:clamp(2rem,6.4vw,4rem);line-height:1.15;margin-top:18px;background:linear-gradient(100deg,#FFE8A3,#FFB7C5,#7CC4FF,#FFD700);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:nyT 6s linear infinite}
         @keyframes nyT{0%{background-position:0% 50%}100%{background-position:300% 50%}}
-        .ny-card{position:relative;padding:30px;border-radius:28px;background:linear-gradient(145deg,rgba(255,255,255,.10),rgba(255,255,255,.04));border:1px solid rgba(255,225,150,.30);box-shadow:0 12px 50px rgba(0,0,0,.35),inset 0 1px 1px rgba(255,255,255,.5);backdrop-filter:blur(20px);overflow:hidden}
+        .ny-card{position:relative;padding:30px;border-radius:28px;background:linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,.03));border:1px solid rgba(255,225,150,.28);box-shadow:0 12px 50px rgba(0,0,0,.35), inset 0 1px 1px rgba(255,255,255,.4);backdrop-filter:blur(10px) saturate(140%);-webkit-backdrop-filter:blur(10px) saturate(140%);overflow:hidden}
         .ny-gold-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:14px 32px;border-radius:999px;border:1px solid rgba(255,230,160,.7);background:linear-gradient(120deg,#FFD86B,#FF8A8A,#FFB7C5,#FFD86B);background-size:260% 100%;color:#241634;font-weight:800;box-shadow:0 8px 28px rgba(255,170,90,.38),inset 0 1px 1px rgba(255,255,255,.8);animation:nyB 3.5s linear infinite}
         @keyframes nyB{0%{background-position:0% 50%}100%{background-position:260% 50%}}
-        .ny-banner{position:fixed;top:24px;left:50%;transform:translateX(-50%);z-index:999;padding:10px 20px;border-radius:999px;background:rgba(20,14,45,.88);border:1px solid rgba(255,220,140,.5);color:#FFE8A3;font-weight:700;font-size:.95rem;backdrop-filter:blur(10px);box-shadow:0 8px 30px rgba(255,200,90,.25)}
-        .ny-prev{position:fixed;right:16px;bottom:16px;z-index:1000;padding:8px 16px;border-radius:999px;background:rgba(20,14,45,.7);border:1px solid rgba(255,220,140,.4);color:#FFE8A3;font-size:.85rem;cursor:pointer;backdrop-filter:blur(10px)}
-        .ny-snd{position:fixed;right:16px;bottom:58px;z-index:1000;padding:6px 12px;border-radius:999px;background:rgba(20,14,45,.7);border:1px solid rgba(255,220,140,.35);color:#FFE8A3;font-size:.78rem;cursor:pointer;backdrop-filter:blur(10px)}
-        @media(max-width:640px){.ny-content{padding:18px 14px 110px}.ny-card{padding:20px}}
+        .ny-banner{position:fixed;top:calc(24px + env(safe-area-inset-top, 0px));left:50%;transform:translateX(-50%);z-index:999;padding:10px 20px;border-radius:999px;background:rgba(20,14,45,.88);border:1px solid rgba(255,220,140,.5);color:#FFE8A3;font-weight:700;font-size:.95rem;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 8px 30px rgba(255,200,90,.25);max-width:calc(100vw - 32px);text-align:center}
+        .ny-prev{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom, 0px));z-index:1000;padding:10px 16px;border-radius:999px;background:rgba(20,14,45,.72);border:1px solid rgba(255,220,140,.45);color:#FFE8A3;font-size:.85rem;cursor:pointer;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:transform .15s ease}
+        .ny-prev:active{transform:scale(.96)}
+        .ny-snd{position:fixed;right:16px;bottom:calc(64px + env(safe-area-inset-bottom, 0px));z-index:1000;padding:8px 12px;border-radius:999px;background:rgba(20,14,45,.72);border:1px solid rgba(255,220,140,.4);color:#FFE8A3;font-size:.78rem;cursor:pointer;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+        .ny-snd:active{transform:scale(.96)}
+        @media(max-width:640px){
+          .ny-content{padding:18px 14px 140px}
+          .ny-card{padding:20px;border-radius:22px}
+          .ny-title{font-size:clamp(1.6rem,7vw,2.4rem)}
+          .ny-prev{font-size:.8rem;padding:9px 14px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom, 0px))}
+          .ny-snd{font-size:.72rem;padding:7px 10px;right:12px;bottom:calc(56px + env(safe-area-inset-bottom, 0px))}
+        }
       `}</style>
 
       <div className="ny-root">
