@@ -3,90 +3,229 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 
-const COLORS = ['#FFD700','#FF3B5C','#FF7AB8','#4FD8FF','#B77CFF','#FFF08A','#FF9F43','#5CFFB8'];
+const PAL = ['#FFD700','#FF3B5C','#FF7AB8','#4FD8FF','#B77CFF','#FFF08A','#FF9F43','#5CFFB8'];
 const BLESS = ['新年快乐','万事如意','心想事成','大吉大利','阖家幸福'];
+const LUCKY = [
+  '🧧 新年第一签：资源满满，下载不卡',
+  '🎉 新年第一签：文章篇篇爆，文件秒秒传',
+  '✨ 新年第一签：代码不报错，部署一次绿',
+  '🌟 新年第一签：所愿皆所得，所行化坦途',
+];
 
-function fireParticles(x, y, big = false) {
-  const arr = [];
-  const n = big ? 48 : 32;
-  const main = COLORS[Math.floor(Math.random() * COLORS.length)];
-  for (let i = 0; i < n; i++) {
-    const a = (Math.PI * 2 * i) / n + Math.random() * 0.2;
-    const sp = (big ? 4 : 2.8) + Math.random() * 2.2;
-    arr.push({
-      x, y,
-      vx: Math.cos(a) * sp,
-      vy: Math.sin(a) * sp,
-      alpha: 1,
-      decay: 0.008 + Math.random() * 0.006,
-      color: Math.random() < 0.4 ? COLORS[Math.floor(Math.random() * COLORS.length)] : main,
-      size: 2.5 + Math.random() * 2,
-      gravity: 0.04,
-      drag: 0.985,
-      trail: [],
-      trailLen: 4,
-    });
+const tpc = new Map();
+const tic = new Map();
+
+let ac = null;
+function audio() {
+  if (typeof window === 'undefined') return null;
+  if (!ac) {
+    const C = window.AudioContext || window.webkitAudioContext;
+    if (!C) return null;
+    ac = new C();
   }
-  return arr;
+  if (ac.state === 'suspended') ac.resume().catch(()=>{});
+  return ac;
+}
+function sTick() {
+  const c = audio(); if (!c) return;
+  const t = c.currentTime, o = c.createOscillator(), g = c.createGain();
+  o.type='sine'; o.frequency.setValueAtTime(880,t); o.frequency.exponentialRampToValueAtTime(480,t+0.08);
+  g.gain.setValueAtTime(0.0001,t); g.gain.linearRampToValueAtTime(0.06,t+0.01); g.gain.exponentialRampToValueAtTime(0.0001,t+0.13);
+  o.connect(g); g.connect(c.destination); o.start(t); o.stop(t+0.14);
+}
+function sBoom() {
+  const c = audio(); if (!c) return;
+  const t = c.currentTime, o = c.createOscillator(), g = c.createGain();
+  o.type='triangle'; o.frequency.setValueAtTime(140,t); o.frequency.exponentialRampToValueAtTime(42,t+0.26);
+  g.gain.setValueAtTime(0.0001,t); g.gain.linearRampToValueAtTime(0.11,t+0.02); g.gain.exponentialRampToValueAtTime(0.0001,t+0.4);
+  o.connect(g); g.connect(c.destination); o.start(t); o.stop(t+0.42);
+}
+function sBell() {
+  const c = audio(); if (!c) return;
+  const t = c.currentTime;
+  [523.25,659.25,783.99,1046.5].forEach((f,i)=>{
+    const o=c.createOscillator(), g=c.createGain();
+    o.type='sine'; o.frequency.setValueAtTime(f,t+i*0.03);
+    g.gain.setValueAtTime(0.0001,t+i*0.03); g.gain.linearRampToValueAtTime(0.055,t+0.03+i*0.03); g.gain.exponentialRampToValueAtTime(0.0001,t+1.8);
+    o.connect(g); g.connect(c.destination); o.start(t+i*0.03); o.stop(t+2);
+  });
+}
+
+function textImages(text, w, h, cx, cy, cd) {
+  const k = text+'|'+w+'|'+h+'|'+Math.round(cx)+'|'+Math.round(cy)+(cd?'c':'b');
+  const hit = tic.get(k); if (hit) return hit;
+  const mw = cd ? Math.min(w*0.42,460) : Math.min(w*0.68,720);
+  const fs = cd ? Math.min(mw,360) : Math.min(mw/Math.max(1,text.length),122);
+  const f = `900 ${fs}px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif`;
+
+  const sh = document.createElement('canvas'); sh.width=w; sh.height=h;
+  const s = sh.getContext('2d'); if (!s) return null;
+  s.font=f; s.textAlign='center'; s.textBaseline='middle';
+  if (cd) {
+    s.fillStyle='#FFF'; s.fillText(text,cx,cy);
+    s.fillStyle='#FFD700'; s.globalAlpha=0.65; s.fillText(text,cx,cy); s.globalAlpha=1;
+  } else {
+    const g = s.createLinearGradient(cx-fs*text.length*0.5,cy,cx+fs*text.length*0.5,cy);
+    g.addColorStop(0,'#FFE8A3'); g.addColorStop(0.3,'#FFD700'); g.addColorStop(0.65,'#FF7AB8'); g.addColorStop(1,'#B77CFF');
+    s.fillStyle=g; s.fillText(text,cx,cy);
+  }
+
+  const gl = document.createElement('canvas'); gl.width=w; gl.height=h;
+  const gc = gl.getContext('2d'); if (!gc) return null;
+  gc.font=f; gc.textAlign='center'; gc.textBaseline='middle';
+  gc.shadowColor = cd ? '#FF8A00' : '#FFB700';
+  gc.shadowBlur = fs*(cd?0.65:0.55);
+  gc.fillStyle = cd ? '#FF9F43' : '#FFD700';
+  gc.fillText(text,cx,cy); gc.fillText(text,cx,cy);
+
+  const r = { sharp: sh, glow: gl };
+  tic.set(k, r); return r;
+}
+
+function textPoints(text, w, h, cx, cy, cd) {
+  const k = text+'|'+w+'|'+h+'|'+Math.round(cx)+'|'+Math.round(cy)+(cd?'c':'b');
+  const hit = tpc.get(k); if (hit) return hit;
+  const mw = cd ? Math.min(w*0.42,460) : Math.min(w*0.68,720);
+  const fs = cd ? Math.min(mw,360) : Math.min(mw/Math.max(1,text.length),122);
+  const off = document.createElement('canvas'); off.width=w; off.height=h;
+  const c = off.getContext('2d'); if (!c) return [];
+  c.fillStyle='#fff';
+  c.font=`900 ${fs}px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif`;
+  c.textAlign='center'; c.textBaseline='middle';
+  c.fillText(text,cx,cy);
+  const d = c.getImageData(0,0,w,h).data;
+  const st = cd ? 4 : 3;
+  const raw = [];
+  for (let y=0; y<h; y+=st) for (let x=0; x<w; x+=st) if (d[(y*w+x)*4+3]>90) raw.push({x,y});
+  const lim = cd ? 220 : 480;
+  let pts = raw;
+  if (raw.length > lim) {
+    pts = []; const r = raw.length/lim;
+    for (let i=0; i<lim; i++) pts.push(raw[Math.floor(i*r)]);
+  }
+  tpc.set(k, pts); return pts;
 }
 
 export default function DownloadPage() {
   const [apps, setApps] = useState([]);
-  const [cd, setCd] = useState({ d: 0, h: 0, m: 0, s: 0 });
-  const [previewNum, setPreviewNum] = useState(null);
-  const [egg, setEgg] = useState(false);
+  const [clicked, setClicked] = useState(false);
+  const [celebrating, setCelebrating] = useState(false);
+  const [cd, setCd] = useState({d:0,h:0,m:0,s:0});
+  const [banner, setBanner] = useState('');
   const [isJan1, setIsJan1] = useState(false);
+  const [egg, setEgg] = useState(false);
+  const [previewNum, setPreviewNum] = useState(null);
+  const [soundOn, setSoundOn] = useState(true);
 
   const canvasRef = useRef(null);
-  const previewing = useRef(false);
-  const eggRef = useRef(false);
-  const timers = useRef([]);
-  const engine = useRef({
-    bursts: [],
-    texts: [],
-    previewMode: false,
-    eggMode: false,
-    spawnCount: null,
-    spawnText: null,
+  const contentRef = useRef(null);
+  const startedRef = useRef(false);
+  const triggeredRef = useRef(false);
+  const lastSecRef = useRef(-1);
+  const previewRef = useRef(false);
+  const previewTimers = useRef([]);
+  const midnightTimers = useRef([]);
+  const soundRef = useRef(true);
+
+  const S = useRef({
+    bursts: [], mars: [], flashes: [], ripples: [], confetti: [],
+    bgFw: [], textFw: [],
+    nextBg: Infinity, bgLimit: 3, dense: false,
+    spawnText: null, spawnCount: null, spawnMidnight: null, triggerEntry: null,
   });
 
   const now0 = new Date();
-  const newYearNum = (now0.getMonth() === 0 && now0.getDate() === 1) ? now0.getFullYear() : now0.getFullYear() + 1;
+  const newYearNum = now0.getMonth()===0 && now0.getDate()===1
+    ? now0.getFullYear() : now0.getFullYear()+1;
 
   useEffect(() => {
-    fetch('/api/apps').then(r => r.json()).then(d => { if (Array.isArray(d)) setApps(d); }).catch(() => {});
+    fetch('/api/apps').then(r=>r.json()).then(d=>{ if(Array.isArray(d)) setApps(d); }).catch(()=>{});
   }, []);
 
+  useEffect(() => { soundRef.current = soundOn; }, [soundOn]);
+
   useEffect(() => {
-    const d = new Date();
-    setIsJan1(d.getMonth() === 0 && d.getDate() === 1);
-    if (d.getMonth() === 0 && d.getDate() === 1) {
+    const n = new Date();
+    const j = n.getMonth()===0 && n.getDate()===1;
+    setIsJan1(j);
+    if (j) {
+      setCelebrating(true);
       setEgg(true);
-      eggRef.current = true;
-      engine.current.eggMode = true;
+      setClicked(true);
+      startedRef.current = true;
+      try {
+        const k = `ny-${n.getFullYear()}`;
+        if (!localStorage.getItem(k)) {
+          localStorage.setItem(k,'1');
+          const s = LUCKY[Math.floor(Math.random()*LUCKY.length)];
+          setBanner(s);
+          setTimeout(()=>setBanner(''),9000);
+        }
+      } catch {}
     }
   }, []);
 
-  useEffect(() => {
-    eggRef.current = egg;
-    engine.current.eggMode = egg;
-  }, [egg]);
-
   useEffect(() => () => {
-    timers.current.forEach(t => { clearTimeout(t); clearInterval(t); });
+    previewTimers.current.forEach(t=>clearTimeout(t));
+    midnightTimers.current.forEach(t=>clearTimeout(t));
   }, []);
 
+  const enterMidnight = (txt) => {
+    previewRef.current = false;
+    setPreviewNum(null);
+    setCelebrating(true);
+    setEgg(true);
+    setClicked(true);
+    lastSecRef.current = -1;
+    S.current.dense = true;
+    S.current.bgLimit = 8;
+    if (!startedRef.current) {
+      startedRef.current = true;
+      S.current.triggerEntry?.(innerWidth/2, innerHeight*0.42, true);
+    }
+    setBanner(txt || `🎊 ${newYearNum} 新年快乐！`);
+    setTimeout(()=>setBanner(''),10000);
+    if (soundRef.current) sBell();
+    S.current.spawnMidnight?.();
+  };
+
   useEffect(() => {
-    const target = new Date(new Date().getFullYear() + 1, 0, 1, 0, 0, 0);
-    let lastFired = -1;
+    const getTarget = () => {
+      const n = new Date();
+      return new Date(n.getFullYear()+1, 0, 1, 0, 0, 0);
+    };
+    let target = getTarget();
+    let lastR = -1;
+
     const tick = () => {
       const diff = target.getTime() - Date.now();
-      if (diff <= 0) { setCd({ d: 0, h: 0, m: 0, s: 0 }); return; }
-      const s = Math.floor(diff / 1000);
-      setCd({ d: Math.floor(s / 86400), h: Math.floor((s % 86400) / 3600), m: Math.floor((s % 3600) / 60), s: s % 60 });
-      if (diff <= 10000 && diff > 0 && !previewing.current) {
-        const sec = Math.ceil(diff / 1000);
-        if (sec !== lastFired) { lastFired = sec; engine.current.spawnCount?.(sec); }
+      if (diff <= 0) {
+        if (!triggeredRef.current) {
+          triggeredRef.current = true;
+          enterMidnight(`🎊 ${newYearNum} 新年快乐！`);
+        }
+        target = getTarget();
+        return;
+      }
+      const s = Math.floor(diff/1000);
+      if (s !== lastR) {
+        lastR = s;
+        setCd({
+          d: Math.floor(s/86400),
+          h: Math.floor((s%86400)/3600),
+          m: Math.floor((s%3600)/60),
+          s: s%60,
+        });
+      }
+      if (diff <= 10000 && diff > 0 && !previewRef.current) {
+        const sec = Math.ceil(diff/1000);
+        if (sec >= 1 && sec <= 10 && sec !== lastSecRef.current) {
+          lastSecRef.current = sec;
+          S.current.dense = true;
+          S.current.bgLimit = Math.max(S.current.bgLimit, 6);
+          S.current.spawnCount?.(String(sec));
+          if (soundRef.current) sTick();
+        }
       }
     };
     tick();
@@ -94,232 +233,832 @@ export default function DownloadPage() {
     return () => clearInterval(id);
   }, []);
 
-  const startPreview = () => {
-    if (previewing.current) return;
-    previewing.current = true;
-    engine.current.previewMode = true;
-    setEgg(false);
-    engine.current.eggMode = false;
-    setPreviewNum(10);
-
-    let n = 10;
-    const fire = () => {
-      setPreviewNum(n);
-      engine.current.spawnCount?.(n);
-      n--;
-      if (n < 1) {
-        clearInterval(id);
-        setPreviewNum(null);
-        previewing.current = false;
-        engine.current.previewMode = false;
-        setEgg(true);
-        eggRef.current = true;
-        engine.current.eggMode = true;
-        const t = setTimeout(() => engine.current.spawnText?.('新年快乐'), 400);
-        timers.current.push(t);
-      }
-    };
-    fire();
-    const id = setInterval(fire, 1000);
-    timers.current.push(id);
-  };
-
   useEffect(() => {
     if (!egg) return;
     let c = false;
     let timer = 0;
     const tick = () => {
       if (c) return;
-      if (!document.hidden && !previewing.current && engine.current.texts.length === 0) {
-        engine.current.spawnText?.(BLESS[Math.floor(Math.random() * BLESS.length)]);
+      if (!document.hidden && !previewRef.current && S.current.textFw.length === 0) {
+        S.current.spawnText?.(BLESS[Math.floor(Math.random()*BLESS.length)]);
       }
-      timer = setTimeout(tick, 2800);
+      timer = setTimeout(tick, 2600);
     };
-    timer = setTimeout(tick, 1200);
+    timer = setTimeout(tick, 1000);
     return () => { c = true; clearTimeout(timer); };
   }, [egg]);
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+  const startPreview = () => {
+    if (previewRef.current) return;
+    previewRef.current = true;
+    previewTimers.current.forEach(t=>clearTimeout(t)); previewTimers.current = [];
+    midnightTimers.current.forEach(t=>clearTimeout(t)); midnightTimers.current = [];
+    audio();
+    setClicked(true);
+    setCelebrating(false);
+    setEgg(false);
+    setPreviewNum(10);
+    S.current.dense = true;
+    S.current.bgLimit = 6;
+    S.current.triggerEntry?.(innerWidth/2, innerHeight*0.42, true);
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-    let W = window.innerWidth;
-    let H = window.innerHeight;
+    const fire = (n) => {
+      setPreviewNum(n);
+      S.current.dense = true;
+      S.current.bgLimit = 6;
+      S.current.spawnCount?.(String(n));
+      if (soundRef.current) sTick();
+    };
+
+    fire(10);
+    for (let i=1; i<=9; i++) {
+      const num = 10 - i;
+      const id = setTimeout(()=>{
+        if (previewRef.current) fire(num);
+      }, i*1000);
+      previewTimers.current.push(id);
+    }
+    const end = setTimeout(()=>{
+      previewRef.current = false;
+      enterMidnight(`🎊 ${newYearNum} 新年快乐！`);
+    }, 10000);
+    previewTimers.current.push(end);
+  };
+
+  useEffect(() => {
+    const cv = canvasRef.current; if (!cv) return;
+    const ctx = cv.getContext('2d'); if (!ctx) return;
+    const dpr = Math.min(devicePixelRatio||1, 1.5);
+    let W = innerWidth, H = innerHeight;
 
     const resize = () => {
-      W = window.innerWidth; H = window.innerHeight;
-      canvas.width = W * dpr; canvas.height = H * dpr;
-      canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      W = innerWidth; H = innerHeight;
+      cv.width = W*dpr; cv.height = H*dpr;
+      cv.style.width = W+'px'; cv.style.height = H+'px';
+      ctx.setTransform(dpr,0,0,dpr,0,0);
+      tpc.clear(); tic.clear();
     };
     resize();
-    window.addEventListener('resize', resize);
+    addEventListener('resize', resize);
 
-    let lastBgAt = 0;
+    S.current.nextBg = performance.now() + 300;
+    const ease = t => 1 - Math.pow(1-t, 3);
 
-    const spawnCount = (num) => {
-      engine.current.texts = [];
-      engine.current.bursts.push(...fireParticles(W * 0.25, H * 0.3, true));
-      engine.current.bursts.push(...fireParticles(W * 0.75, H * 0.3, true));
-      engine.current.texts.push({
-        text: String(num), cx: W * 0.5, cy: H * 0.35,
-        bornAt: performance.now(), isCount: true,
+    const mkMain = (x, y) => {
+      const arr = [];
+      const m = PAL[Math.floor(Math.random()*PAL.length)];
+      for (let i=0; i<26; i++) {
+        const a = Math.PI*2*i/26 + Math.random()*0.2;
+        const sp = 3 + Math.random()*1.6;
+        arr.push({
+          x, y, vx: Math.cos(a)*sp, vy: Math.sin(a)*sp-0.3,
+          alpha: 1, decay: 0.011+Math.random()*0.01,
+          color: Math.random()<0.35 ? PAL[Math.floor(Math.random()*PAL.length)] : m,
+          size: 2+Math.random()*1.4,
+          gravity: 0.035, drag: 0.988,
+          trailLen: 3, trail: [],
+        });
+      }
+      for (let i=0; i<6; i++) {
+        const a = Math.PI*2*i/6 + Math.random()*0.4;
+        const sp = 0.8 + Math.random()*0.6;
+        arr.push({
+          x, y, vx: Math.cos(a)*sp, vy: Math.sin(a)*sp,
+          alpha: 1, decay: 0.035+Math.random()*0.015,
+          color: '#FFFFFF', size: 2,
+          gravity: 0.02, drag: 0.95, trailLen: 0, trail: [],
+        });
+      }
+      return arr;
+    };
+
+    const mkBg = (x, y, kind) => {
+      const m = PAL[Math.floor(Math.random()*PAL.length)];
+      const s2 = PAL[Math.floor(Math.random()*PAL.length)];
+      const arr = [];
+      const add = (a, sp, col, sz, dec, tl, gr, dr) =>
+        arr.push({ x, y, vx: Math.cos(a)*sp, vy: Math.sin(a)*sp, alpha: 1, decay: dec, color: col, size: sz, gravity: gr, drag: dr, trailLen: tl, trail: [] });
+
+      if (kind === 'peony') {
+        [[14,4.6,2.4,0.013,3],[12,3.2,2.0,0.014,2],[10,2.0,1.8,0.015,1]].forEach(([n,sp,sz,dec,tl],li)=>{
+          for (let i=0; i<n; i++) {
+            const a = Math.PI*2*i/n + Math.random()*0.14;
+            add(a, sp*(0.92+Math.random()*0.16), li===0?(Math.random()<0.75?m:s2):m, sz+Math.random()*0.8, dec+Math.random()*0.006, tl, 0.03, 0.984);
+          }
+        });
+      } else if (kind === 'chrys') {
+        for (let i=0; i<32; i++) {
+          const a = Math.PI*2*i/32 + Math.random()*0.12;
+          add(a, 2.8+Math.random()*2.2, Math.random()<0.65?m:'#fff', 1.8+Math.random()*0.9, 0.01+Math.random()*0.006, 4, 0.036, 0.986);
+        }
+      } else if (kind === 'willow') {
+        for (let i=0; i<26; i++) {
+          const a = Math.PI*2*i/26 + Math.random()*0.18;
+          add(a, 2.2+Math.random()*1.4, Math.random()<0.85?'#FFD700':'#FFF2A6', 1.7+Math.random()*0.9, 0.008+Math.random()*0.006, 5, 0.064, 0.992);
+        }
+      } else if (kind === 'heart') {
+        for (let i=0; i<30; i++) {
+          const t = Math.PI*2*i/30;
+          const hx = 16*Math.pow(Math.sin(t),3);
+          const hy = -(13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t));
+          const sc = 0.24+Math.random()*0.03;
+          arr.push({
+            x, y, vx: hx*sc, vy: hy*sc,
+            alpha: 1, decay: 0.012+Math.random()*0.005,
+            color: Math.random()<0.72?'#FF3B5C':'#FF7AB8',
+            size: 1.8+Math.random()*0.8,
+            gravity: 0.022, drag: 0.986, trailLen: 3, trail: [],
+          });
+        }
+      } else {
+        for (let i=0; i<26; i++) {
+          const a = Math.PI*2*i/26;
+          add(a, 4.4, i%2===0?m:s2, 1.9+Math.random()*0.6, 0.014+Math.random()*0.004, 2, 0.024, 0.988);
+        }
+      }
+      for (let i=0; i<6; i++) {
+        const a = Math.PI*2*i/6 + Math.random()*0.3;
+        add(a, 0.7+Math.random()*0.5, '#fff', 2, 0.032+Math.random()*0.015, 0, 0.02, 0.95);
+      }
+      return arr;
+    };
+
+    const pushBg = (sx, sy, tx, ty, dur, kind) => {
+      S.current.bgFw.push({
+        sx, sy, tx, ty, re: 0, rd: dur,
+        color: PAL[Math.floor(Math.random()*PAL.length)],
+        kind, ex: false, exAt: 0, pts: [], trail: [],
+        iAt: 0, iDone: false,
+        iColor: PAL[Math.floor(Math.random()*PAL.length)],
       });
     };
 
-    const spawnText = (text) => {
-      engine.current.texts = [{
-        text, cx: W * (0.35 + Math.random() * 0.3), cy: H * (0.2 + Math.random() * 0.1),
-        bornAt: performance.now(), isCount: false,
-      }];
-      engine.current.bursts.push(...fireParticles(W * 0.2, H * 0.25, false));
-      engine.current.bursts.push(...fireParticles(W * 0.8, H * 0.25, false));
+    const spawnBg = () => {
+      if (S.current.bgFw.length >= S.current.bgLimit) return;
+      const kinds = ['peony','chrys','willow','ring','heart'];
+      const kind = kinds[Math.floor(Math.random()*kinds.length)];
+      const sx = W*(0.12+Math.random()*0.76);
+      pushBg(sx, H+10, sx+(Math.random()-0.5)*180, H*(0.14+Math.random()*0.26), 0.65+Math.random()*0.3, kind);
     };
 
-    engine.current.spawnCount = spawnCount;
-    engine.current.spawnText = spawnText;
+    const flyIn = (el, lx, ly) => {
+      const r = el.getBoundingClientRect();
+      const dx = lx - (r.left + r.width/2);
+      const dy = ly - (r.top + r.height/2);
+      el.style.willChange = 'transform, opacity';
+      el.style.transformOrigin = '50% 50%';
+      el.style.transition = 'none';
+      el.style.transform = `translate3d(${dx}px,${dy}px,0) scale(0.15)`;
+      el.style.opacity = '0';
+      el.style.position = 'relative';
+      el.style.zIndex = '10';
+      el.style.pointerEvents = 'auto';
+      void el.offsetHeight;
+      requestAnimationFrame(()=>{
+        el.style.transition = 'transform 2s cubic-bezier(0.22,1,0.36,1), opacity 1.2s ease-out';
+        el.style.transform = 'translate3d(0,0,0) scale(1)';
+        el.style.opacity = '1';
+      });
+      setTimeout(()=>{ el.style.willChange='auto'; el.style.zIndex=''; }, 2100);
+    };
 
-    const onDown = (e) => engine.current.bursts.push(...fireParticles(e.clientX, e.clientY, true));
-    window.addEventListener('pointerdown', onDown);
+    const spawnTextBase = (text, isCd) => {
+      const cx = isCd ? W*0.5 : W*(0.3+Math.random()*0.4);
+      const cy = isCd ? H*0.36 : H*(0.18+Math.random()*0.14);
+      const pts = textPoints(text, W, H, cx, cy, isCd);
+      if (!pts.length) return;
 
-    let raf = 0, stopped = false, last = performance.now();
+      if (isCd) {
+        [[-W*0.24, H*0.04], [W*0.24, H*0.04]].forEach(([ox,oy])=>{
+          const sx = Math.max(20, Math.min(W-20, cx+ox));
+          pushBg(sx, H+10, sx+(Math.random()-0.5)*80, Math.max(70, cy+oy), 0.55+Math.random()*0.15, Math.random()<0.5?'peony':'chrys');
+        });
+      } else {
+        [[-W*0.26,-H*0.02],[W*0.26,-H*0.02],[0,-H*0.12]].forEach(([ox,oy])=>{
+          const sx = Math.max(20, Math.min(W-20, cx+ox));
+          pushBg(sx, H+10, sx+(Math.random()-0.5)*80, Math.max(70, cy+oy), 0.85+Math.random()*0.2, 'peony');
+        });
+      }
+
+      const particles = pts.map(pt=>{
+        const sx = pt.x + (Math.random()-0.5)*(isCd?40:60);
+        const sy = H + 20 + Math.random()*60;
+        return {
+          sx, sy,
+          cx: sx + (pt.x-sx)*(isCd?0.5:0.55) + (Math.random()-0.5)*(isCd?40:90),
+          cy: H*(isCd?0.52:0.42) + (Math.random()-0.5)*60,
+          tx: pt.x, ty: pt.y, el: 0,
+          dur: isCd ? 0.38+Math.random()*0.16 : 1.3+Math.random()*0.35,
+          delay: Math.random()*(isCd?0.06:0.35),
+          color: isCd
+            ? (Math.random()<0.65?'#FFF':'#FFD700')
+            : (Math.random()<0.55?'#FFE8A3':PAL[Math.floor(Math.random()*PAL.length)]),
+          size: isCd ? 1.9+Math.random()*0.9 : 1.5+Math.random()*0.9,
+          trail: [],
+          trailLen: isCd ? 4 : 5+Math.floor(Math.random()*4),
+        };
+      });
+
+      const sparks = [];
+      if (!isCd) {
+        for (let i=0; i<130; i++) {
+          const p = pts[Math.floor(Math.random()*pts.length)];
+          sparks.push({
+            bx: p.x, by: p.y, ph: Math.random()*Math.PI*2,
+            color: Math.random()<0.55?'#FFE8A3':PAL[Math.floor(Math.random()*PAL.length)],
+            size: 1.1+Math.random()*1.1,
+            speed: 0.45+Math.random()*0.35,
+          });
+        }
+      }
+
+      S.current.textFw.length = 0;
+      S.current.textFw.push({
+        particles, dusts: [], fades: [], sparks,
+        fadeInit: false, lastAmb: 0,
+        bornAt: performance.now(),
+        text, cx, cy, isCd,
+      });
+
+      S.current.flashes.push({
+        x: cx, y: H*(isCd?0.45:0.55),
+        color: '#FFFFFF', bornAt: performance.now(),
+        life: isCd?0.45:0.9, size: isCd?90:130,
+      });
+      S.current.nextBg = performance.now() + (isCd?220:800);
+      if (isCd) { S.current.dense = true; S.current.bgLimit = Math.max(S.current.bgLimit, 6); }
+    };
+
+    const triggerEntry = (cx, cy, force) => {
+      if (!force && startedRef.current) return;
+      startedRef.current = true;
+      S.current.flashes.push({ x:cx, y:cy, color:'#FFF', bornAt:performance.now(), life:0.55, size:90 });
+      S.current.bursts.push(...mkMain(cx, cy));
+
+      if (force) {
+        S.current.dense = true;
+        S.current.bgLimit = 6;
+        for (let k=0; k<3; k++) {
+          const sx = W*(0.25+k*0.25+(Math.random()-0.5)*0.08);
+          pushBg(sx, H+10, sx+(Math.random()-0.5)*100, H*(0.2+Math.random()*0.12), 0.55+Math.random()*0.15, k===1?'heart':(k===0?'peony':'chrys'));
+        }
+      }
+
+      const els = Array.from(contentRef.current?.querySelectorAll('[data-fw]') || []);
+      const n = Math.max(1, els.length);
+      els.forEach((el, i)=>{
+        const angle = Math.PI*2*i/n + (Math.random()-0.5)*0.12;
+        const dist = 100 + Math.random()*90;
+        const lx = Math.max(30, Math.min(W-30, cx+Math.cos(angle)*dist));
+        const ly = Math.max(40, Math.min(H-40, cy+Math.sin(angle)*dist));
+        S.current.mars.push({
+          sx: cx+(Math.random()-0.5)*10, sy: cy+(Math.random()-0.5)*10,
+          cx: (cx+lx)/2+(Math.random()-0.5)*24, cy: (cy+ly)/2-16-Math.random()*20,
+          tx: lx, ty: ly, el: 0, dur: 1.1+Math.random()*0.3, delay: i*0.04,
+          color: PAL[Math.floor(Math.random()*PAL.length)],
+          size: 5, trail: [], targetEl: el, isMain: true, idx: i,
+        });
+      });
+      S.current.nextBg = performance.now() + 120;
+    };
+
+    const spawnMidnight = () => {
+      S.current.dense = true;
+      S.current.bgLimit = 9;
+      const now = performance.now();
+      S.current.nextBg = now + 20;
+      const cx = W/2, cy = H*0.36;
+
+      S.current.ripples.push({ x:cx, y:cy, color:'#FFE8A3', bornAt:now, life:1.8, maxR:Math.max(W,H)*0.55 });
+      setTimeout(()=>S.current.ripples.push({ x:cx, y:cy, color:'#FFB7C5', bornAt:performance.now(), life:1.6, maxR:Math.max(W,H)*0.45 }), 180);
+      S.current.flashes.push({ x:cx, y:cy, color:'#FFF7D6', bornAt:now, life:1.2, size:260 });
+
+      for (let i=0; i<150; i++) {
+        S.current.confetti.push({
+          x: Math.random()*W, y: -20-Math.random()*H*0.3,
+          vx: (Math.random()-0.5)*30, vy: 40+Math.random()*90,
+          size: 2+Math.random()*4, rot: Math.random()*Math.PI*2, vr: (Math.random()-0.5)*6,
+          color: Math.random()<0.5?PAL[Math.floor(Math.random()*PAL.length)]:'#FFE8A3',
+          life: 5+Math.random()*4, bornAt: now, sway: Math.random()*Math.PI*2,
+        });
+      }
+
+      midnightTimers.current.forEach(t=>clearTimeout(t));
+      const timers = [];
+      const salvo = [
+        [0.2,'willow',0],[0.5,'peony',70],[0.8,'willow',140],[0.35,'chrys',210],
+        [0.65,'heart',300],[0.5,'ring',400],[0.15,'peony',520],[0.85,'chrys',600],
+      ];
+      salvo.forEach(([px, kind, dl])=>{
+        timers.push(setTimeout(()=>{
+          const sx = W*px;
+          pushBg(sx, H+10, sx+(Math.random()-0.5)*160, H*(0.16+Math.random()*0.2), 0.65+Math.random()*0.22, kind);
+          if (soundRef.current) sBoom();
+        }, dl));
+      });
+
+      timers.push(setTimeout(()=>spawnTextBase('新年快乐', false), 900));
+
+      for (let i=0; i<22; i++) {
+        timers.push(setTimeout(()=>{
+          if (S.current.bgFw.length < S.current.bgLimit) {
+            spawnBg();
+            if (soundRef.current) sBoom();
+          }
+        }, 900+i*420));
+      }
+
+      timers.push(setTimeout(()=>{
+        S.current.dense = false;
+        S.current.bgLimit = 4;
+        S.current.nextBg = performance.now() + 400;
+      }, 22000));
+      midnightTimers.current = timers;
+    };
+
+    S.current.spawnText = t => spawnTextBase(t, false);
+    S.current.spawnCount = n => spawnTextBase(n, true);
+    S.current.spawnMidnight = spawnMidnight;
+    S.current.triggerEntry = triggerEntry;
+
+    const onDown = (e) => {
+      audio();
+      if (startedRef.current) return;
+      setClicked(true);
+      const r = cv.getBoundingClientRect();
+      triggerEntry(e.clientX-r.left, e.clientY-r.top);
+    };
+    addEventListener('pointerdown', onDown);
+
+    let raf = 0, stop = false, last = performance.now();
 
     const loop = (now) => {
-      if (stopped) return;
+      if (stop) return;
       if (document.hidden) { last = now; raf = requestAnimationFrame(loop); return; }
+      const dt = Math.min(0.05, (now-last)/1000);
       last = now;
 
-      ctx.clearRect(0, 0, W, H);
+      ctx.clearRect(0,0,W,H);
       ctx.globalCompositeOperation = 'lighter';
 
-      const fast = engine.current.previewMode || engine.current.eggMode;
-      const interval = fast ? 260 : 750;
-      if (now - lastBgAt > interval) {
-        lastBgAt = now;
-        const x = W * (0.15 + Math.random() * 0.7);
-        const y = H * (0.15 + Math.random() * 0.3);
-        engine.current.bursts.push(...fireParticles(x, y, false));
+      // 背景烟花不被文字阻塞
+      if (now >= S.current.nextBg) {
+        spawnBg();
+        S.current.nextBg = now + (S.current.dense?240:680) + Math.random()*(S.current.dense?220:480);
       }
 
-      for (let i = engine.current.bursts.length - 1; i >= 0; i--) {
-        const p = engine.current.bursts[i];
+      // 波纹
+      for (let i=S.current.ripples.length-1; i>=0; i--) {
+        const r = S.current.ripples[i];
+        const age = (now-r.bornAt)/1000;
+        if (age > r.life) { S.current.ripples.splice(i,1); continue; }
+        const t = age/r.life;
+        ctx.globalAlpha = (1-t)*0.7;
+        ctx.strokeStyle = r.color;
+        ctx.lineWidth = 3*(1-t)+0.6;
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, r.maxR*ease(t), 0, Math.PI*2);
+        ctx.stroke();
+      }
+
+      // 背景烟花
+      for (let i=S.current.bgFw.length-1; i>=0; i--) {
+        const fw = S.current.bgFw[i];
+        if (!fw.ex) {
+          fw.re += dt;
+          const t = Math.min(1, fw.re/fw.rd);
+          const e = ease(t);
+          const x = fw.sx + (fw.tx-fw.sx)*e;
+          const y = fw.sy + (fw.ty-fw.sy)*e;
+          fw.trail.push({x,y});
+          if (fw.trail.length > 5) fw.trail.shift();
+          ctx.globalAlpha = 0.95;
+          ctx.strokeStyle = fw.color;
+          ctx.lineWidth = 2.2;
+          ctx.lineCap = 'round';
+          if (fw.trail.length > 1) {
+            ctx.beginPath();
+            ctx.moveTo(fw.trail[0].x, fw.trail[0].y);
+            for (let j=1; j<fw.trail.length; j++) ctx.lineTo(fw.trail[j].x, fw.trail[j].y);
+            ctx.stroke();
+          }
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = '#FFF8DC';
+          ctx.beginPath(); ctx.arc(x, y, 2.6, 0, Math.PI*2); ctx.fill();
+          if (t >= 1) {
+            fw.ex = true; fw.exAt = now; fw.iAt = now+300;
+            fw.pts = mkBg(fw.tx, fw.ty, fw.kind);
+            S.current.flashes.push({ x:fw.tx, y:fw.ty, color:fw.color, bornAt:now, life:0.4, size:70 });
+            if (soundRef.current) sBoom();
+          }
+        } else {
+          const age = (now-fw.exAt)/1000;
+          if (age > 1.6) { S.current.bgFw.splice(i,1); continue; }
+          if (!fw.iDone && now >= fw.iAt) {
+            fw.iDone = true;
+            for (let k=0; k<10; k++) {
+              const a = Math.PI*2*k/10 + Math.random()*0.2;
+              const sp = 1.4+Math.random()*1.2;
+              fw.pts.push({
+                x:fw.tx, y:fw.ty, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp,
+                alpha:1, decay:0.022+Math.random()*0.01,
+                color:fw.iColor, size:1.8+Math.random()*0.7,
+                gravity:0.025, drag:0.97, trailLen:2, trail:[],
+              });
+            }
+          }
+          for (const p of fw.pts) {
+            if (p.alpha <= 0) continue;
+            p.vy += p.gravity; p.vx *= p.drag; p.vy *= p.drag;
+            p.x += p.vx; p.y += p.vy; p.alpha -= p.decay;
+            if (p.alpha <= 0) continue;
+            if (p.trailLen > 0) {
+              p.trail.push({x:p.x, y:p.y});
+              if (p.trail.length > p.trailLen) p.trail.shift();
+            }
+            ctx.globalAlpha = Math.max(0, p.alpha);
+            ctx.fillStyle = p.color;
+            if (p.trailLen > 0 && p.trail.length > 1) {
+              ctx.strokeStyle = p.color;
+              ctx.lineWidth = p.size*0.75;
+              ctx.beginPath();
+              ctx.moveTo(p.trail[0].x, p.trail[0].y);
+              for (let j=1; j<p.trail.length; j++) ctx.lineTo(p.trail[j].x, p.trail[j].y);
+              ctx.stroke();
+            }
+            ctx.fillRect(p.x-p.size, p.y-p.size, p.size*2, p.size*2);
+          }
+        }
+      }
+
+      // 文字烟花
+      for (let i=S.current.textFw.length-1; i>=0; i--) {
+        const tf = S.current.textFw[i];
+        const age = (now-tf.bornAt)/1000;
+        const isCd = tf.isCd;
+        const flyEnd = isCd ? 0.42 : 1.5;
+        const crossEnd = isCd ? 0.60 : 2.0;
+        const stableEnd = isCd ? 0.88 : 4.8;
+        const fadeEnd = isCd ? 1.12 : 6.5;
+        if (age > fadeEnd) { S.current.textFw.splice(i,1); continue; }
+
+        const crossT = age < flyEnd ? 0 : age < crossEnd ? (age-flyEnd)/(crossEnd-flyEnd) : 1;
+        const fadeOutT = age > stableEnd ? Math.max(0, 1-(age-stableEnd)/(fadeEnd-stableEnd)) : 1;
+        const pA = 1-crossT;
+
+        if (pA > 0.01) {
+          for (const p of tf.particles) {
+            if (p.delay > 0) { p.delay -= dt; continue; }
+            p.el += dt;
+            const t = Math.min(1, p.el/p.dur);
+            const e = ease(t);
+            const x = (1-e)*(1-e)*p.sx + 2*(1-e)*e*p.cx + e*e*p.tx;
+            const y = (1-e)*(1-e)*p.sy + 2*(1-e)*e*p.cy + e*e*p.ty;
+            p.trail.push({x,y});
+            if (p.trail.length > p.trailLen) p.trail.shift();
+            ctx.globalAlpha = pA*0.95;
+            ctx.strokeStyle = p.color; ctx.fillStyle = p.color;
+            ctx.lineCap = 'round'; ctx.lineWidth = p.size*0.75;
+            if (p.trail.length > 1) {
+              ctx.beginPath();
+              ctx.moveTo(p.trail[0].x, p.trail[0].y);
+              for (let j=1; j<p.trail.length; j++) ctx.lineTo(p.trail[j].x, p.trail[j].y);
+              ctx.stroke();
+            }
+            ctx.fillRect(x-p.size, y-p.size, p.size*2, p.size*2);
+          }
+        }
+
+        if (age > flyEnd) {
+          const imgs = textImages(tf.text, W, H, tf.cx, tf.cy, isCd);
+          if (imgs) {
+            const cross = age < crossEnd ? Math.pow((age-flyEnd)/(crossEnd-flyEnd), 1.6) : 1;
+            const breath = isCd ? 0.95 : 0.42+0.12*Math.sin((now-tf.bornAt)/680);
+            const vis = Math.min(cross, fadeOutT);
+            ctx.globalAlpha = breath*vis;
+            ctx.drawImage(imgs.glow, 0, 0);
+            ctx.globalAlpha = (isCd?0.9:0.45)*vis;
+            ctx.drawImage(imgs.sharp, 0, 0);
+          }
+        }
+
+        if (!isCd) {
+          if (age > crossEnd) {
+            const vis = Math.min(crossT, fadeOutT);
+            for (const s of tf.sparks) {
+              const wx = Math.sin((now/620)*s.speed+s.ph)*6;
+              const wy = Math.cos((now/740)*s.speed+s.ph)*4;
+              const x = s.bx+wx, y = s.by+wy;
+              ctx.globalAlpha = vis*0.55;
+              ctx.strokeStyle = s.color; ctx.lineWidth = s.size*0.7; ctx.lineCap = 'round';
+              ctx.beginPath();
+              ctx.moveTo(x-wx*0.55, y-wy*0.55);
+              ctx.lineTo(x, y);
+              ctx.stroke();
+              ctx.fillStyle = s.color;
+              ctx.fillRect(x-s.size, y-s.size, s.size*2, s.size*2);
+            }
+          }
+
+          if (age > crossEnd && age < stableEnd && now - tf.lastAmb > 320) {
+            tf.lastAmb = now;
+            for (let k=0; k<2; k++) {
+              const p = tf.particles[Math.floor(Math.random()*tf.particles.length)];
+              tf.dusts.push({
+                x: p.tx+(Math.random()-0.5)*8, y: p.ty+(Math.random()-0.5)*8,
+                vx: (Math.random()-0.5)*12, vy: -10-Math.random()*16,
+                size: 1.2+Math.random()*1.2, bornAt: now, life: 1.6+Math.random()*1.4,
+                color: Math.random()<0.7?'#FFE8A3':PAL[Math.floor(Math.random()*PAL.length)],
+                ph: Math.random()*Math.PI*2,
+              });
+            }
+          }
+
+          for (let k=tf.dusts.length-1; k>=0; k--) {
+            const sd = tf.dusts[k];
+            const sa = (now-sd.bornAt)/1000;
+            if (sa > sd.life) { tf.dusts.splice(k,1); continue; }
+            const t = sa/sd.life;
+            const sway = Math.sin(sd.ph+sa*2)*5;
+            const x = sd.x + sd.vx*sa + sway;
+            const y = sd.y + sd.vy*sa + sa*sa*2.4;
+            ctx.globalAlpha = Math.sin(t*Math.PI)*0.65;
+            ctx.strokeStyle = sd.color; ctx.lineWidth = sd.size*0.7;
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineTo(x-sd.vx*0.06, y-sd.vy*0.06);
+            ctx.stroke();
+            ctx.fillStyle = sd.color;
+            ctx.fillRect(x-sd.size, y-sd.size, sd.size*2, sd.size*2);
+          }
+
+          if (age > stableEnd) {
+            if (!tf.fadeInit) {
+              tf.fadeInit = true;
+              const cnt = Math.min(180, tf.particles.length);
+              for (let k=0; k<cnt; k++) {
+                const p = tf.particles[Math.floor(Math.random()*tf.particles.length)];
+                tf.fades.push({
+                  x: p.tx, y: p.ty,
+                  vx: (Math.random()-0.5)*26, vy: -6-Math.random()*20,
+                  size: 1.2+Math.random()*1.2,
+                  color: Math.random()<0.7?'#FFE8A3':PAL[Math.floor(Math.random()*PAL.length)],
+                  trail: [],
+                });
+              }
+            }
+            const fadeT = (age-stableEnd)/(fadeEnd-stableEnd);
+            const drag = Math.pow(0.958, dt*60);
+            for (const fp of tf.fades) {
+              fp.vx *= drag;
+              fp.vy = fp.vy*drag + 14*dt;
+              fp.x += fp.vx*dt*2.1;
+              fp.y += fp.vy*dt*2.1;
+              fp.trail.push({x:fp.x, y:fp.y});
+              if (fp.trail.length > 4) fp.trail.shift();
+              ctx.globalAlpha = Math.max(0, (1-fadeT)*0.85);
+              ctx.strokeStyle = fp.color; ctx.fillStyle = fp.color;
+              ctx.lineWidth = fp.size*0.75; ctx.lineCap = 'round';
+              if (fp.trail.length > 1) {
+                ctx.beginPath();
+                ctx.moveTo(fp.trail[0].x, fp.trail[0].y);
+                for (let j=1; j<fp.trail.length; j++) ctx.lineTo(fp.trail[j].x, fp.trail[j].y);
+                ctx.stroke();
+              }
+              ctx.fillRect(fp.x-fp.size, fp.y-fp.size, fp.size*2, fp.size*2);
+            }
+          }
+        }
+      }
+
+      // 主爆炸
+      for (let i=S.current.bursts.length-1; i>=0; i--) {
+        const p = S.current.bursts[i];
         p.vy += p.gravity; p.vx *= p.drag; p.vy *= p.drag;
-        p.x += p.vx; p.y += p.vy;
-        p.alpha -= p.decay;
-        if (p.alpha <= 0) { engine.current.bursts.splice(i, 1); continue; }
-
-        p.trail.push({ x: p.x, y: p.y });
-        if (p.trail.length > p.trailLen) p.trail.shift();
-
+        p.x += p.vx; p.y += p.vy; p.alpha -= p.decay;
+        if (p.alpha <= 0 || p.y > H+40) { S.current.bursts.splice(i,1); continue; }
+        if (p.trailLen > 0) {
+          p.trail.push({x:p.x, y:p.y});
+          if (p.trail.length > p.trailLen) p.trail.shift();
+        }
         ctx.globalAlpha = Math.max(0, p.alpha);
         ctx.fillStyle = p.color;
-        if (p.trail.length > 1) {
+        if (p.trailLen > 0 && p.trail.length > 1) {
           ctx.strokeStyle = p.color;
-          ctx.lineWidth = p.size * 0.5;
+          ctx.lineWidth = p.size*0.75;
           ctx.beginPath();
           ctx.moveTo(p.trail[0].x, p.trail[0].y);
-          for (let j = 1; j < p.trail.length; j++) ctx.lineTo(p.trail[j].x, p.trail[j].y);
+          for (let j=1; j<p.trail.length; j++) ctx.lineTo(p.trail[j].x, p.trail[j].y);
           ctx.stroke();
         }
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.fillRect(p.x-p.size, p.y-p.size, p.size*2, p.size*2);
       }
 
-      for (let i = engine.current.texts.length - 1; i >= 0; i--) {
-        const tf = engine.current.texts[i];
-        const age = (now - tf.bornAt) / 1000;
-        const maxAge = tf.isCount ? 1 : 6;
-        if (age > maxAge) { engine.current.texts.splice(i, 1); continue; }
-        const fade = age > maxAge - 0.5 ? Math.max(0, (maxAge - age) / 0.5) : Math.min(1, age / 0.3);
-        const fs = tf.isCount ? Math.min(W * 0.35, 280) : Math.min(W * 0.7 / Math.max(1, tf.text.length), 100);
-        ctx.globalAlpha = fade * (tf.isCount ? 0.95 : 0.7);
-        ctx.font = `900 ${fs}px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.shadowColor = tf.isCount ? '#FF8A00' : '#FFB700';
-        ctx.shadowBlur = fs * 0.5;
-        ctx.fillStyle = tf.isCount ? '#FFD700' : '#FFE8A3';
-        ctx.fillText(tf.text, tf.cx, tf.cy);
-        ctx.shadowBlur = 0;
+      // 火星飞向 [data-fw]
+      for (let i=S.current.mars.length-1; i>=0; i--) {
+        const m = S.current.mars[i];
+        if (m.delay > 0) { m.delay -= dt; continue; }
+        m.el += dt;
+        const t = Math.min(1, m.el/m.dur);
+        const e = ease(t);
+        const x = (1-e)*(1-e)*m.sx + 2*(1-e)*e*m.cx + e*e*m.tx;
+        const y = (1-e)*(1-e)*m.sy + 2*(1-e)*e*m.cy + e*e*m.ty;
+        m.trail.push({x,y});
+        if (m.trail.length > 10) m.trail.shift();
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = m.color; ctx.fillStyle = m.color;
+        ctx.lineWidth = m.size; ctx.lineCap = 'round';
+        if (m.trail.length > 1) {
+          ctx.beginPath();
+          ctx.moveTo(m.trail[0].x, m.trail[0].y);
+          for (let j=1; j<m.trail.length; j++) ctx.lineTo(m.trail[j].x, m.trail[j].y);
+          ctx.stroke();
+        }
+        ctx.beginPath(); ctx.arc(x, y, m.size, 0, Math.PI*2); ctx.fill();
+        if (t >= 1) {
+          S.current.flashes.push({
+            x: m.tx, y: m.ty, color: m.color, bornAt: now,
+            life: m.isMain?0.9:0.6, size: m.isMain?30:20,
+          });
+          if (m.isMain && m.targetEl) flyIn(m.targetEl, m.tx, m.ty);
+          S.current.mars.splice(i,1);
+        }
+      }
+
+      // 闪光
+      for (let i=S.current.flashes.length-1; i>=0; i--) {
+        const f = S.current.flashes[i];
+        const age = (now-f.bornAt)/1000;
+        if (age > f.life) { S.current.flashes.splice(i,1); continue; }
+        const p = age/f.life;
+        const r = f.size*(0.2+p*0.9);
+        const alpha = 1-p;
+        ctx.globalAlpha = alpha*0.28;
+        ctx.fillStyle = f.color;
+        ctx.beginPath(); ctx.arc(f.x, f.y, r, 0, Math.PI*2); ctx.fill();
+        ctx.globalAlpha = alpha*0.8;
+        ctx.beginPath(); ctx.arc(f.x, f.y, r*0.35, 0, Math.PI*2); ctx.fill();
+      }
+
+      // 彩带
+      for (let i=S.current.confetti.length-1; i>=0; i--) {
+        const cf = S.current.confetti[i];
+        const age = (now-cf.bornAt)/1000;
+        if (age > cf.life) { S.current.confetti.splice(i,1); continue; }
+        cf.vy += 18*dt;
+        cf.x += (cf.vx + Math.sin(cf.sway+age*3)*18)*dt;
+        cf.y += cf.vy*dt;
+        cf.rot += cf.vr*dt;
+        const alpha = age > cf.life-1.5 ? Math.max(0,(cf.life-age)/1.5) : 1;
+        ctx.globalAlpha = alpha;
+        ctx.save();
+        ctx.translate(cf.x, cf.y);
+        ctx.rotate(cf.rot);
+        ctx.fillStyle = cf.color;
+        ctx.fillRect(-cf.size/2, -cf.size, cf.size, cf.size*2);
+        ctx.restore();
       }
 
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
       raf = requestAnimationFrame(loop);
     };
-
     raf = requestAnimationFrame(loop);
 
     return () => {
-      stopped = true;
+      stop = true;
       cancelAnimationFrame(raf);
-      window.removeEventListener('resize', resize);
-      window.removeEventListener('pointerdown', onDown);
+      removeEventListener('resize', resize);
+      removeEventListener('pointerdown', onDown);
     };
   }, []);
 
   const latest = apps[0];
-  const pad = (n) => String(n).padStart(2, '0');
+  const pad = n => String(n).padStart(2,'0');
 
   return (
     <>
       <style>{`
-        .ny-root{position:relative;min-height:100vh;overflow-x:hidden;background:radial-gradient(circle at 20% 10%,rgba(55,95,220,.38),transparent 45%),radial-gradient(circle at 80% 20%,rgba(170,80,255,.32),transparent 45%),linear-gradient(180deg,#050716 0%,#0a1030 45%,#150b2e 100%);color:#fff;touch-action:manipulation}
+        .ny-root{position:relative;min-height:100vh;overflow-x:hidden;background:radial-gradient(circle at 20% 10%,rgba(55,95,220,.38),transparent 45%),radial-gradient(circle at 80% 20%,rgba(170,80,255,.32),transparent 45%),linear-gradient(180deg,#050716 0%,#0a1030 45%,#150b2e 100%);touch-action:manipulation;color:#fff}
         .ny-canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
-        .ny-content{position:relative;z-index:5;max-width:960px;margin:0 auto;padding:30px 20px 120px}
-        .ny-title{font-size:clamp(2rem,6vw,3.8rem);line-height:1.15;margin:16px 0;background:linear-gradient(100deg,#FFE8A3,#FFB7C5,#7CC4FF,#FFD700);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:nyTitle 6s linear infinite}
-        @keyframes nyTitle{0%{background-position:0% 50%}100%{background-position:300% 50%}}
-        .ny-card{padding:24px;border-radius:20px;background:rgba(255,255,255,.06);border:1px solid rgba(255,225,150,.3);backdrop-filter:blur(16px)}
-        .ny-btn{display:inline-block;padding:12px 28px;border-radius:999px;background:linear-gradient(120deg,#FFD86B,#FF8A8A,#FFB7C5);color:#241634;font-weight:800;text-decoration:none}
-        .ny-fixed-btn{position:fixed;right:16px;bottom:16px;z-index:1000;padding:10px 18px;border-radius:999px;background:rgba(20,14,45,.8);border:1px solid rgba(255,220,140,.5);color:#FFE8A3;font-size:.9rem;cursor:pointer;backdrop-filter:blur(10px)}
-        .ny-fixed-btn:disabled{opacity:.75;cursor:wait}
-        @media(max-width:640px){.ny-content{padding:18px 14px 110px}.ny-card{padding:18px}}
+        .ny-stars{position:fixed;inset:0;z-index:1;pointer-events:none;background-image:radial-gradient(1.5px 1.5px at 12% 18%,rgba(255,255,255,.85) 50%,transparent 51%),radial-gradient(1.2px 1.2px at 28% 42%,rgba(255,240,200,.75) 50%,transparent 51%),radial-gradient(1.6px 1.6px at 46% 14%,rgba(190,220,255,.8) 50%,transparent 51%),radial-gradient(1.2px 1.2px at 64% 32%,rgba(255,255,255,.7) 50%,transparent 51%),radial-gradient(1.4px 1.4px at 78% 20%,rgba(255,215,150,.75) 50%,transparent 51%);opacity:.8}
+        .ny-aurora{position:fixed;border-radius:50%;filter:blur(95px);opacity:.42;pointer-events:none;z-index:0;animation:nyA 16s ease-in-out infinite alternate}
+        .ny-aurora-1{width:46vw;height:46vw;left:-12vw;top:-10vw;background:radial-gradient(circle,rgba(90,130,255,.75),rgba(150,100,255,.18) 55%,transparent 72%)}
+        .ny-aurora-2{width:42vw;height:42vw;right:-10vw;top:14vh;background:radial-gradient(circle,rgba(255,90,140,.55),rgba(124,196,255,.16) 55%,transparent 72%);animation-delay:-5s}
+        @keyframes nyA{0%{transform:translate3d(0,0,0) scale(1)}50%{transform:translate3d(4vw,-3vh,0) scale(1.12)}100%{transform:translate3d(-3vw,4vh,0) scale(.96)}}
+        .ny-content{position:relative;z-index:5;max-width:1000px;margin:0 auto;padding:26px 20px 90px}
+        [data-fw]{opacity:0;pointer-events:none}
+        .ny-hint{position:fixed;inset:0;z-index:4;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;pointer-events:none;transition:opacity .5s ease}
+        .ny-title{font-size:clamp(2rem,6.4vw,4rem);line-height:1.15;margin-top:18px;background:linear-gradient(100deg,#FFE8A3,#FFB7C5,#7CC4FF,#FFD700);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:nyT 6s linear infinite}
+        @keyframes nyT{0%{background-position:0% 50%}100%{background-position:300% 50%}}
+        .ny-card{position:relative;padding:30px;border-radius:28px;background:linear-gradient(145deg,rgba(255,255,255,.10),rgba(255,255,255,.04));border:1px solid rgba(255,225,150,.30);box-shadow:0 12px 50px rgba(0,0,0,.35),inset 0 1px 1px rgba(255,255,255,.5);backdrop-filter:blur(20px);overflow:hidden}
+        .ny-gold-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:14px 32px;border-radius:999px;border:1px solid rgba(255,230,160,.7);background:linear-gradient(120deg,#FFD86B,#FF8A8A,#FFB7C5,#FFD86B);background-size:260% 100%;color:#241634;font-weight:800;box-shadow:0 8px 28px rgba(255,170,90,.38),inset 0 1px 1px rgba(255,255,255,.8);animation:nyB 3.5s linear infinite}
+        @keyframes nyB{0%{background-position:0% 50%}100%{background-position:260% 50%}}
+        .ny-banner{position:fixed;top:24px;left:50%;transform:translateX(-50%);z-index:999;padding:10px 20px;border-radius:999px;background:rgba(20,14,45,.88);border:1px solid rgba(255,220,140,.5);color:#FFE8A3;font-weight:700;font-size:.95rem;backdrop-filter:blur(10px);box-shadow:0 8px 30px rgba(255,200,90,.25)}
+        .ny-prev{position:fixed;right:16px;bottom:16px;z-index:1000;padding:8px 16px;border-radius:999px;background:rgba(20,14,45,.7);border:1px solid rgba(255,220,140,.4);color:#FFE8A3;font-size:.85rem;cursor:pointer;backdrop-filter:blur(10px)}
+        .ny-snd{position:fixed;right:16px;bottom:58px;z-index:1000;padding:6px 12px;border-radius:999px;background:rgba(20,14,45,.7);border:1px solid rgba(255,220,140,.35);color:#FFE8A3;font-size:.78rem;cursor:pointer;backdrop-filter:blur(10px)}
+        @media(max-width:640px){.ny-content{padding:18px 14px 110px}.ny-card{padding:20px}}
       `}</style>
 
       <div className="ny-root">
+        <div className="ny-aurora ny-aurora-1" />
+        <div className="ny-aurora ny-aurora-2" />
+        <div className="ny-stars" />
         <canvas ref={canvasRef} className="ny-canvas" aria-hidden="true" />
-        <div className="ny-content">
-          <div style={{ textAlign: 'center', paddingTop: 20 }}>
-            <div style={{ display: 'inline-block', padding: '8px 18px', borderRadius: 999, background: 'rgba(255,255,255,.08)', color: '#FFE8A3' }}>
-              {isJan1 ? `🎊 ${newYearNum} 元旦快乐` : `🎆 距离 ${newYearNum} 元旦`}
+        {banner && <div className="ny-banner">{banner}</div>}
+
+        <div className="ny-hint" style={{ opacity: clicked ? 0 : 1 }}>
+          <div style={{ fontSize:'1.4rem',color:'#FFE8A3',fontWeight:800,textAlign:'center',padding:'0 20px' }}>
+            🎆 点击屏幕任意位置
+          </div>
+          <div style={{ opacity:.82,color:'#DCE5FF',textAlign:'center',padding:'0 20px' }}>
+            烟花在点击处炸开，最后 10 秒一起倒数跨年
+          </div>
+        </div>
+
+        <div ref={contentRef} className="ny-content">
+          <div data-fw style={{ display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap' }}>
+            <div style={{ fontWeight:800,letterSpacing:1,color:'#EAF2FF' }}>
+              {isJan1 ? `🎊 Glass Hub · ${newYearNum} 元旦快乐` : '✨ Glass Hub · 跨年夜'}
             </div>
-            <h1 className="ny-title">{egg ? '🎊 新年快乐' : '软件下载 · 跨年夜'}</h1>
-            <p style={{ opacity: .8 }}>
-              {egg ? '彩蛋已开启，祝福烟花常驻' : '最后 10 秒一起倒数，零点烟花齐射'}
+            <div style={{ display:'flex',gap:10 }}>
+              <Link href="/" className="glass" style={{ padding:'8px 16px',borderRadius:999,color:'#E8ECFF' }}>🏠 首页</Link>
+              <Link href="/admin" className="glass" style={{ padding:'8px 16px',borderRadius:999,color:'#E8ECFF' }}>🛠️ 后台</Link>
+            </div>
+          </div>
+
+          <div data-fw style={{ textAlign:'center',padding:'40px 0 20px' }}>
+            <div className="glass" style={{ display:'inline-block',padding:'8px 18px',borderRadius:999,color:'#FFE8A3' }}>
+              {isJan1 ? `🎊 ${newYearNum} 元旦快乐 · 新年新起点` : `🎆 距离 ${newYearNum} 元旦`}
+            </div>
+            <h1 className="ny-title">
+              {celebrating ? `🎊 ${newYearNum} 新年快乐 · Happy New Year` : '软件下载 · 跨年夜'}
+            </h1>
+            <p style={{ opacity:.84,color:'#D9E3FF',marginTop:10 }}>
+              {isJan1 ? '新的一年，新的资源，新的开始' : '23:59:50 开始 10 秒倒数，零点钟声烟花齐射'}
             </p>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 10, maxWidth: 520, margin: '24px auto' }}>
-            {([['天', cd.d], ['时', cd.h], ['分', cd.m], ['秒', cd.s]]).map(([label, val]) => (
-              <div key={label} className="ny-card" style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: 28, fontWeight: 800, color: '#FFE8A3', fontVariantNumeric: 'tabular-nums' }}>{pad(val)}</div>
-                <div style={{ fontSize: 12, opacity: .6 }}>{label}</div>
+          <div data-fw style={{ display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(64px,1fr))',gap:10,maxWidth:560,margin:'0 auto' }}>
+            {([['DAYS 天',cd.d],['HOURS 时',cd.h],['MINS 分',cd.m],['SECS 秒',cd.s]]).map(([l,v])=>(
+              <div key={l} className="glass" style={{ padding:'14px 6px',borderRadius:18 }}>
+                <div style={{ fontSize:'1.7rem',fontWeight:800,color:'#FFE8A3',fontVariantNumeric:'tabular-nums' }}>
+                  {pad(v)}
+                </div>
+                <div style={{ fontSize:'.7rem',opacity:.7,marginTop:4,letterSpacing:1 }}>{l}</div>
               </div>
             ))}
           </div>
 
-          <div className="ny-card" style={{ textAlign: 'center' }}>
+          <div data-fw className="ny-card" style={{ marginTop:24,textAlign:'center' }}>
             {latest ? (
               <>
-                <h2 style={{ margin: 0 }}>📱 {latest.name}</h2>
-                <p style={{ opacity: .8 }}>{latest.description || 'Glass Hub 客户端'}</p>
-                <a href={latest.download_url} className="ny-btn">⬇️ 立即下载</a>
+                <div style={{ display:'flex',justifyContent:'center',alignItems:'center',gap:12,flexWrap:'wrap' }}>
+                  <h2 style={{ fontSize:'1.5rem',margin:0,color:'#F3F6FF' }}>📱 {latest.name}</h2>
+                  <span className="glass" style={{ padding:'4px 12px',borderRadius:999,color:'#7CC4FF',fontSize:'.84rem' }}>
+                    {latest.version}
+                  </span>
+                </div>
+                <p style={{ marginTop:12,color:'#DCE5FF',opacity:.86 }}>
+                  {latest.description || 'Glass Hub 安卓客户端'}
+                </p>
+                <div style={{ marginTop:22,display:'inline-flex',gap:12,flexWrap:'wrap',justifyContent:'center' }}>
+                  <a href={latest.download_url} className="ny-gold-btn">⬇️ 立即下载 APK</a>
+                </div>
+                {latest.changelog && (
+                  <div style={{ marginTop:20,padding:16,borderRadius:16,background:'rgba(255,255,255,.06)',border:'1px solid rgba(255,255,255,.12)',whiteSpace:'pre-wrap',color:'#E6ECFF',textAlign:'left' }}>
+                    <strong style={{ color:'#FFE8A3' }}>🎉 更新日志</strong>{'\n'}{latest.changelog}
+                  </div>
+                )}
               </>
             ) : (
               <>
-                <h2 style={{ margin: 0 }}>📱 客户端即将发布</h2>
-                <p style={{ opacity: .8 }}>后台发布版本后显示下载按钮</p>
+                <h2 style={{ color:'#F3F6FF' }}>📱 客户端即将发布</h2>
+                <p style={{ marginTop:10,color:'#DCE5FF',opacity:.85 }}>
+                  后台发布版本后这里会出现下载按钮
+                </p>
               </>
             )}
           </div>
         </div>
 
-        <button className="ny-fixed-btn" onClick={startPreview} disabled={previewNum !== null}>
-          {previewNum !== null ? `⏳ 倒计时 ${previewNum}...` : '🎊 预览 10 秒跨年 + 彩蛋'}
+        <button
+          className="ny-prev"
+          onClick={startPreview}
+          style={previewNum!==null ? { cursor:'wait', opacity:.85 } : undefined}
+        >
+          {previewNum!==null ? `⏳ 倒计时 ${previewNum}...` : '🎊 预览 10 秒跨年 + 彩蛋烟花'}
+        </button>
+
+        <button
+          className="ny-snd"
+          onClick={()=>{
+            const n = !soundOn;
+            setSoundOn(n);
+            if (n) { audio(); sTick(); }
+          }}
+        >
+          {soundOn ? '🔊 音效开' : '🔇 音效关'}
         </button>
       </div>
     </>
