@@ -865,7 +865,7 @@ export default function DownloadPage() {
     blockIndex: i,
   });
 });
-});
+
 
 stateRef.current.nextBgTime = performance.now() + 500;
 };
