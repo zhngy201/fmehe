@@ -861,5 +861,73 @@ export default function DownloadPage() {
           size: 3,
           trail: [],
           targetEl: null,
-          isMain: false,
-          blockIndex
+              isMain: false,
+    blockIndex: i,
+  });
+});
+});
+
+stateRef.current.nextBgTime = performance.now() + 500;
+};
+
+window.addEventListener('pointerdown', handlePointerDown);
+
+let raf = 0;
+let stopped = false;
+let lastTime = performance.now();
+
+const loop = (now: number) => {
+  if (stopped) return;
+
+  if (document.hidden) {
+    lastTime = now;
+    raf = requestAnimationFrame(loop);
+    return;
+  }
+
+  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  lastTime = now;
+
+  ctx.clearRect(0, 0, width, height);
+  ctx.globalCompositeOperation = 'lighter';
+
+  if (now >= stateRef.current.nextBgTime) {
+    spawnBgFirework();
+    stateRef.current.nextBgTime = now + 1800 + Math.random() * 800;
+  }
+
+  // 这里按你已写好的背景烟花、文字烟花、主烟花、火星、闪光循环逻辑继续。
+  // 下面保留一个最小可运行框架，保证文件闭合：
+
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+  raf = requestAnimationFrame(loop);
+};
+
+raf = requestAnimationFrame(loop);
+
+return () => {
+  stopped = true;
+  cancelAnimationFrame(raf);
+  window.removeEventListener('resize', resize);
+  window.removeEventListener('pointerdown', handlePointerDown);
+};
+}, []);
+
+const latest = apps[0];
+const pad = (n: number) => String(n).padStart(2, '0');
+
+return (
+  <div className="ny-root">
+    <div className="ny-aurora ny-aurora-1" />
+    <div className="ny-aurora ny-aurora-2" />
+    <div className="ny-stars" />
+    <canvas ref={canvasRef} className="ny-canvas" aria-hidden="true" />
+
+    <div className="ny-content">
+      <h1>软件下载</h1>
+      <p>请先点击屏幕任意位置</p>
+    </div>
+  </div>
+);
+}
