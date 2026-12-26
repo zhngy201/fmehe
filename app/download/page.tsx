@@ -12,14 +12,28 @@ const LUCKY = [
   '🌟 新年第一签：所愿皆所得，所行化坦途',
 ];
 
+// 修复 #8：缓存上限，避免长期运行 Map 无限增长
 const tpc = new Map();
 const tic = new Map();
+const CACHE_MAX = 80;
+function cacheSet(map, key, val) {
+  if (map.size >= CACHE_MAX) {
+    const k = map.keys().next().value;
+    if (k !== undefined) map.delete(k);
+  }
+  map.set(key, val);
+}
+function textCacheKey(text, w, h, cx, cy, cd) {
+  return text + '|' + w + '|' + h + '|' + Math.round(cx) + '|' + Math.round(cy) + (cd ? 'c' : 'b');
+}
 
 let ac = null;
 let boomCount = 0;
 const buffers = { boom: [], rise: [], tick: [], bell: [] };
 let soundsLoaded = false;
 let loadingSounds = false;
+// 修复 #19：噪声 buffer 缓存，避免每次回退音效都重新生成
+let noiseBufCache = null;
 
 function audio() {
   if (typeof window === 'undefined') return null;
@@ -56,7 +70,8 @@ async function loadSounds() {
       } catch {}
     }
   }
-  soundsLoaded = buffers.boom.length > 0;
+  // 修复 #18：任意音效加载成功即视为已加载，避免 boom 失败导致重复 fetch
+  soundsLoaded = Object.values(buffers).some(a => a.length > 0);
   loadingSounds = false;
 }
 
@@ -86,6 +101,17 @@ function playBuf(name, opts = {}) {
   return true;
 }
 
+// 修复 #19：缓存噪声 buffer
+function getNoiseBuf(c) {
+  if (noiseBufCache && noiseBufCache.sampleRate === c.sampleRate) return noiseBufCache;
+  const len = Math.floor(c.sampleRate * 0.8);
+  const buf = c.createBuffer(1, len, c.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  noiseBufCache = buf;
+  return buf;
+}
+
 function sTick() {
   if (playBuf('tick', { gain: 0.5, rate: 1 })) return;
   const c = audio(); if (!c) return;
@@ -106,10 +132,7 @@ function sRise(pan = 0) {
   if (playBuf('rise', { gain: 0.35, pan, rate: 0.9 + Math.random() * 0.2 })) return;
   const c = audio(); if (!c) return;
   const t = c.currentTime;
-  const len = c.sampleRate * 0.6;
-  const buf = c.createBuffer(1, len, c.sampleRate);
-  const d = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  const buf = getNoiseBuf(c);
 
   const src = c.createBufferSource();
   src.buffer = buf;
@@ -152,10 +175,7 @@ function sBoom(pan = 0) {
     o.connect(g); g.connect(c.destination);
     o.start(t); o.stop(t + 0.7);
 
-    const len = c.sampleRate * 0.8;
-    const buf = c.createBuffer(1, len, c.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    const buf = getNoiseBuf(c);
 
     const src = c.createBufferSource();
     src.buffer = buf;
@@ -193,18 +213,23 @@ function sBoom(pan = 0) {
   setTimeout(() => { boomCount = Math.max(0, boomCount - 1); }, 900);
 }
 
-function textImages(text, w, h, cx, cy, cd) {
-  const k = text+'|'+w+'|'+h+'|'+Math.round(cx)+'|'+Math.round(cy)+(cd?'c':'b');
+// 修复 #7：textImages 按 dpr 放大 canvas，避免 Retina 模糊
+function textImages(text, w, h, cx, cy, cd, dpr = 1) {
+  const k = textCacheKey(text, w, h, cx, cy, cd);
   const hit = tic.get(k); if (hit) return hit;
 
   const mw = cd ? Math.min(w*0.42,460) : Math.min(w*0.68,720);
   const fs = cd ? Math.min(mw,360) : Math.min(mw/Math.max(1,text.length),122);
   const f = `900 ${fs}px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif`;
 
+  const cw = Math.max(1, Math.round(w * dpr));
+  const ch = Math.max(1, Math.round(h * dpr));
+
   const sh = document.createElement('canvas');
-  sh.width = w; sh.height = h;
+  sh.width = cw; sh.height = ch;
   const s = sh.getContext('2d');
   if (!s) return null;
+  s.scale(dpr, dpr);
   s.font = f; s.textAlign = 'center'; s.textBaseline = 'middle';
   if (cd) {
     s.fillStyle = '#FFF'; s.fillText(text,cx,cy);
@@ -217,9 +242,10 @@ function textImages(text, w, h, cx, cy, cd) {
   }
 
   const gl = document.createElement('canvas');
-  gl.width = w; gl.height = h;
+  gl.width = cw; gl.height = ch;
   const gc = gl.getContext('2d');
   if (!gc) return null;
+  gc.scale(dpr, dpr);
   gc.font = f; gc.textAlign = 'center'; gc.textBaseline = 'middle';
   gc.shadowColor = cd ? '#FF8A00' : '#FFB700';
   gc.shadowBlur = fs * (cd ? 0.65 : 0.55);
@@ -227,31 +253,40 @@ function textImages(text, w, h, cx, cy, cd) {
   gc.fillText(text,cx,cy); gc.fillText(text,cx,cy);
 
   const r = { sharp: sh, glow: gl };
-  tic.set(k, r);
+  cacheSet(tic, k, r);
   return r;
 }
 
+// 修复 #6：textPoints 缩小采样 canvas，避免 4K 屏全屏 getImageData 卡顿
 function textPoints(text, w, h, cx, cy, cd) {
-  const k = text+'|'+w+'|'+h+'|'+Math.round(cx)+'|'+Math.round(cy)+(cd?'c':'b');
+  const k = textCacheKey(text, w, h, cx, cy, cd);
   const hit = tpc.get(k); if (hit) return hit;
 
   const mw = cd ? Math.min(w*0.42,460) : Math.min(w*0.68,720);
   const fs = cd ? Math.min(mw,360) : Math.min(mw/Math.max(1,text.length),122);
+
+  const maxSide = 800;
+  const scale = Math.min(1, maxSide / Math.max(w, h));
+  const sw = Math.max(1, Math.round(w * scale));
+  const sh2 = Math.max(1, Math.round(h * scale));
+
   const off = document.createElement('canvas');
-  off.width = w; off.height = h;
+  off.width = sw; off.height = sh2;
   const c = off.getContext('2d');
   if (!c) return [];
+  c.scale(scale, scale);
   c.fillStyle = '#fff';
   c.font = `900 ${fs}px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif`;
   c.textAlign = 'center'; c.textBaseline = 'middle';
   c.fillText(text,cx,cy);
 
-  const d = c.getImageData(0,0,w,h).data;
-  const st = cd ? 4 : 3;
+  const d = c.getImageData(0,0,sw,sh2).data;
+  const baseSt = cd ? 4 : 3;
+  const st = Math.max(1, Math.round(baseSt * scale));
   const raw = [];
-  for (let y=0; y<h; y+=st)
-    for (let x=0; x<w; x+=st)
-      if (d[(y*w+x)*4+3] > 90) raw.push({x,y});
+  for (let y=0; y<sh2; y+=st)
+    for (let x=0; x<sw; x+=st)
+      if (d[(y*sw+x)*4+3] > 90) raw.push({x: x/scale, y: y/scale});
 
   const lim = cd ? (w < 640 ? 140 : 220) : (w < 640 ? 320 : 480);
   let pts = raw;
@@ -260,7 +295,7 @@ function textPoints(text, w, h, cx, cy, cd) {
     const r = raw.length / lim;
     for (let i=0; i<lim; i++) pts.push(raw[Math.floor(i*r)]);
   }
-  tpc.set(k, pts);
+  cacheSet(tpc, k, pts);
   return pts;
 }
 
@@ -298,20 +333,25 @@ export default function DownloadPage() {
     ? now0.getFullYear()
     : now0.getFullYear() + 1;
 
+  // 修复 #12：fetch 支持取消
   useEffect(() => {
     loadSounds();
-    fetch('/api/apps')
+    const ctl = new AbortController();
+    fetch('/api/apps', { signal: ctl.signal })
       .then(r => r.json())
       .then(d => { if (Array.isArray(d)) setApps(d); })
       .catch(() => {});
+    return () => ctl.abort();
   }, []);
 
   useEffect(() => { soundRef.current = soundOn; }, [soundOn]);
 
+  // 修复 #8：banner 的 setTimeout 清理
   useEffect(() => {
     const n = new Date();
     const j = n.getMonth()===0 && n.getDate()===1;
     setIsJan1(j);
+    let bannerTimer = null;
     if (j) {
       setCelebrating(true);
       setEgg(true);
@@ -323,10 +363,11 @@ export default function DownloadPage() {
           localStorage.setItem(k,'1');
           const s = LUCKY[Math.floor(Math.random()*LUCKY.length)];
           setBanner(s);
-          setTimeout(() => setBanner(''), 9000);
+          bannerTimer = setTimeout(() => setBanner(''), 9000);
         }
       } catch {}
     }
+    return () => { if (bannerTimer) clearTimeout(bannerTimer); };
   }, []);
 
   useEffect(() => () => {
@@ -343,6 +384,8 @@ export default function DownloadPage() {
     setCelebrating(true);
     setEgg(true);
     setClicked(true);
+    // 修复 #2：跨年后同步 isJan1，保证徽章/标题文案正确
+    setIsJan1(true);
     lastSecRef.current = -1;
     const mobile = typeof window !== 'undefined' && window.innerWidth < 640;
     S.current.dense = true;
@@ -351,7 +394,9 @@ export default function DownloadPage() {
     S.current.triggerEntry?.(window.innerWidth/2, window.innerHeight*0.42, true);
 
     setBanner(txt || `🎊 ${newYearNum} 新年快乐！`);
-    setTimeout(() => setBanner(''), 10000);
+    // 修复 #8：banner timeout 纳入 midnightTimers 统一清理
+    const bt = setTimeout(() => setBanner(''), 10000);
+    midnightTimers.current.push(bt);
 
     if (soundRef.current) {
       try {
@@ -364,6 +409,7 @@ export default function DownloadPage() {
     S.current.spawnMidnight?.();
   };
 
+  // 修复 #5：lastSecRef 只在 spawnCount 可用时推进，避免首次挂载丢失数字
   useEffect(() => {
     const getTarget = () => new Date(new Date().getFullYear()+1, 0, 1, 0, 0, 0);
     let target = getTarget();
@@ -391,11 +437,11 @@ export default function DownloadPage() {
       }
       if (diff <= 10000 && diff > 0 && !previewRef.current) {
         const sec = Math.ceil(diff/1000);
-        if (sec >= 1 && sec <= 10 && sec !== lastSecRef.current) {
+        if (sec >= 1 && sec <= 10 && sec !== lastSecRef.current && S.current.spawnCount) {
           lastSecRef.current = sec;
           S.current.dense = true;
           S.current.bgLimit = Math.max(S.current.bgLimit, 6);
-          S.current.spawnCount?.(String(sec));
+          S.current.spawnCount(String(sec));
           if (soundRef.current) sTick();
         }
       }
@@ -423,7 +469,10 @@ export default function DownloadPage() {
   const startPreview = (retry = 0) => {
     if (previewRef.current) return;
     if (!S.current.ready || !S.current.spawnCount || !S.current.triggerEntry) {
-      if (retry < 5) setTimeout(() => startPreview(retry + 1), 120);
+      if (retry < 5) {
+        const t = setTimeout(() => startPreview(retry + 1), 120);
+        previewTimers.current.push(t);
+      }
       return;
     }
 
@@ -478,6 +527,7 @@ export default function DownloadPage() {
     let W = window.innerWidth;
     let H = window.innerHeight;
 
+    // 修复 #13：resize 时清空坐标相关粒子，避免旋转屏幕错位
     const resize = () => {
       W = window.innerWidth;
       H = window.innerHeight;
@@ -488,6 +538,13 @@ export default function DownloadPage() {
       ctx.setTransform(dpr,0,0,dpr,0,0);
       tpc.clear();
       tic.clear();
+      S.current.textFw.length = 0;
+      S.current.bgFw.length = 0;
+      S.current.bursts.length = 0;
+      S.current.mars.length = 0;
+      S.current.ripples.length = 0;
+      S.current.flashes.length = 0;
+      S.current.confetti.length = 0;
     };
     resize();
     window.addEventListener('resize', resize);
@@ -839,7 +896,16 @@ export default function DownloadPage() {
     S.current.triggerEntry = triggerEntry;
     S.current.ready = true;
 
+    // 修复 #1：如果 startedRef 已为 true（元旦当天/其他地方设置过），补一次强制入场
+    // 否则 [data-fw] 元素会保持 opacity:0，导致整页内容不可见
+    if (startedRef.current) {
+      triggerEntry(W / 2, H * 0.42, true);
+    }
+
+    // 修复 #4：排除交互元素，避免按钮点击触发双入场
     const onDown = (e) => {
+      const target = e.target;
+      if (target && target.closest && target.closest('button, a')) return;
       audio();
       const r = cv.getBoundingClientRect();
       const x = e.clientX - r.left;
@@ -1030,17 +1096,19 @@ export default function DownloadPage() {
         }
 
         if (age > flyEnd) {
-          const imgs = textImages(tf.text, W, H, tf.cx, tf.cy, isCd);
+          // 修复 #7：传入 dpr，文字层按 dpr 光栅化
+          const imgs = textImages(tf.text, W, H, tf.cx, tf.cy, isCd, dpr);
           if (imgs) {
             const cross = age < crossEnd ? Math.pow((age-flyEnd)/(crossEnd-flyEnd), 1.6) : 1;
             const breath = isCd ? 0.95 : 0.42+0.12*Math.sin((now-tf.bornAt)/680);
             const vis = Math.min(cross, fadeOutT);
 
             ctx.globalAlpha = breath*vis;
-            ctx.drawImage(imgs.glow, 0, 0);
+            // 修复 #7：指定目标尺寸为 CSS 像素，1:1 映射到 dpr 放大后的设备像素
+            ctx.drawImage(imgs.glow, 0, 0, W, H);
 
             ctx.globalAlpha = (isCd?0.9:0.45)*vis;
-            ctx.drawImage(imgs.sharp, 0, 0);
+            ctx.drawImage(imgs.sharp, 0, 0, W, H);
           }
         }
 
