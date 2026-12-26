@@ -29,12 +29,20 @@ const LUCKY_SIGNS = [
 
 const BLESS_TEXTS = ['新年快乐', '万事如意', '心想事成', '大吉大利', '阖家幸福'];
 
-const MAX_TEXT_POINTS = 600;
+const MAX_TEXT_POINTS = 620;
+const MAX_COUNTDOWN_POINTS = 320;
 
-const FLY_END = 1.5;
-const CROSS_END = 2.0;
-const STABLE_END = 4.7;
-const FADE_END = 6.5;
+// 祝福文字节奏
+const FLY_END = 1.6;
+const CROSS_END = 2.1;
+const STABLE_END = 5.0;
+const FADE_END = 6.8;
+
+// 最后 10 秒数字倒数节奏（每秒一个）
+const CD_FLY_END = 0.45;
+const CD_CROSS_END = 0.65;
+const CD_HOLD_END = 0.9;
+const CD_FADE_END = 1.15;
 
 type Kind = 'peony' | 'chrysanthemum' | 'willow' | 'ring';
 
@@ -144,18 +152,23 @@ type TextFirework = {
   text: string;
   centerX: number;
   centerY: number;
+  isCountdown: boolean;
 };
 
 const textPointCache = new Map<string, { x: number; y: number }[]>();
 const textImageCache = new Map<string, { sharp: HTMLCanvasElement; glow: HTMLCanvasElement }>();
 
-function getTextImages(text: string, w: number, h: number, cx: number, cy: number) {
-  const key = `${text}|${w}|${h}|${Math.round(cx)}|${Math.round(cy)}`;
+function getTextImages(
+  text: string, w: number, h: number, cx: number, cy: number, isCountdown = false
+) {
+  const key = `${text}|${w}|${h}|${Math.round(cx)}|${Math.round(cy)}|${isCountdown ? 'c' : 'b'}`;
   const cached = textImageCache.get(key);
   if (cached) return cached;
 
-  const maxWidth = Math.min(w * 0.68, 720);
-  const fontSize = Math.min(maxWidth / text.length, 122);
+  const maxWidth = isCountdown ? Math.min(w * 0.42, 460) : Math.min(w * 0.68, 720);
+  const fontSize = isCountdown
+    ? Math.min(maxWidth, 360)
+    : Math.min(maxWidth / text.length, 122);
   const fontStr = `900 ${fontSize}px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif`;
 
   const sharp = document.createElement('canvas');
@@ -167,17 +180,25 @@ function getTextImages(text: string, w: number, h: number, cx: number, cy: numbe
   sctx.textAlign = 'center';
   sctx.textBaseline = 'middle';
 
-  const grad = sctx.createLinearGradient(
-    cx - fontSize * text.length * 0.5, cy,
-    cx + fontSize * text.length * 0.5, cy
-  );
-  grad.addColorStop(0, '#FFE8A3');
-  grad.addColorStop(0.3, '#FFD700');
-  grad.addColorStop(0.65, '#FF7AB8');
-  grad.addColorStop(1, '#B77CFF');
-
-  sctx.fillStyle = grad;
-  sctx.fillText(text, cx, cy);
+  if (isCountdown) {
+    sctx.fillStyle = '#FFFFFF';
+    sctx.fillText(text, cx, cy);
+    sctx.fillStyle = '#FFD700';
+    sctx.globalAlpha = 0.65;
+    sctx.fillText(text, cx, cy);
+    sctx.globalAlpha = 1;
+  } else {
+    const grad = sctx.createLinearGradient(
+      cx - fontSize * text.length * 0.5, cy,
+      cx + fontSize * text.length * 0.5, cy
+    );
+    grad.addColorStop(0, '#FFE8A3');
+    grad.addColorStop(0.3, '#FFD700');
+    grad.addColorStop(0.65, '#FF7AB8');
+    grad.addColorStop(1, '#B77CFF');
+    sctx.fillStyle = grad;
+    sctx.fillText(text, cx, cy);
+  }
 
   const glow = document.createElement('canvas');
   glow.width = w;
@@ -187,9 +208,9 @@ function getTextImages(text: string, w: number, h: number, cx: number, cy: numbe
   gctx.font = fontStr;
   gctx.textAlign = 'center';
   gctx.textBaseline = 'middle';
-  gctx.shadowColor = '#FFB700';
-  gctx.shadowBlur = fontSize * 0.55;
-  gctx.fillStyle = '#FFD700';
+  gctx.shadowColor = isCountdown ? '#FF8A00' : '#FFB700';
+  gctx.shadowBlur = fontSize * (isCountdown ? 0.65 : 0.55);
+  gctx.fillStyle = isCountdown ? '#FF9F43' : '#FFD700';
   gctx.fillText(text, cx, cy);
   gctx.fillText(text, cx, cy);
 
@@ -198,13 +219,17 @@ function getTextImages(text: string, w: number, h: number, cx: number, cy: numbe
   return result;
 }
 
-function getTextPoints(text: string, w: number, h: number, cx: number, cy: number) {
-  const key = `${text}|${w}|${h}|${Math.round(cx)}|${Math.round(cy)}`;
+function getTextPoints(
+  text: string, w: number, h: number, cx: number, cy: number, isCountdown = false
+) {
+  const key = `${text}|${w}|${h}|${Math.round(cx)}|${Math.round(cy)}|${isCountdown ? 'c' : 'b'}`;
   const cached = textPointCache.get(key);
   if (cached) return cached;
 
-  const maxWidth = Math.min(w * 0.68, 720);
-  const fontSize = Math.min(maxWidth / text.length, 122);
+  const maxWidth = isCountdown ? Math.min(w * 0.42, 460) : Math.min(w * 0.68, 720);
+  const fontSize = isCountdown
+    ? Math.min(maxWidth, 360)
+    : Math.min(maxWidth / text.length, 122);
 
   const off = document.createElement('canvas');
   off.width = w;
@@ -219,7 +244,7 @@ function getTextPoints(text: string, w: number, h: number, cx: number, cy: numbe
   octx.fillText(text, cx, cy);
 
   const img = octx.getImageData(0, 0, w, h).data;
-  const step = 3;
+  const step = isCountdown ? 4 : 3;
   const raw: { x: number; y: number }[] = [];
 
   for (let y = 0; y < h; y += step) {
@@ -228,11 +253,12 @@ function getTextPoints(text: string, w: number, h: number, cx: number, cy: numbe
     }
   }
 
+  const limit = isCountdown ? MAX_COUNTDOWN_POINTS : MAX_TEXT_POINTS;
   let points = raw;
-  if (raw.length > MAX_TEXT_POINTS) {
+  if (raw.length > limit) {
     points = [];
-    const ratio = raw.length / MAX_TEXT_POINTS;
-    for (let i = 0; i < MAX_TEXT_POINTS; i++) {
+    const ratio = raw.length / limit;
+    for (let i = 0; i < limit; i++) {
       points.push(raw[Math.floor(i * ratio)]);
     }
   }
@@ -253,15 +279,12 @@ export default function DownloadPage() {
   const [luckySign, setLuckySign] = useState('');
   const [eggMode, setEggMode] = useState(false);
 
-  // 预览用倒计时：3 → 2 → 1 → 放烟花
-  const [previewCountdown, setPreviewCountdown] = useState<number | null>(null);
-
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const newYearTriggeredRef = useRef(false);
-  const lastSecondFiredRef = useRef(-1);
-  const lastPreviewAtRef = useRef(0);
-  const previewTimersRef = useRef<number[]>([]);
+  const jan1TimerRef = useRef<number | null>(null);
+  const lastHourRef = useRef<number>(-1);
+  const lastSecondFiredRef = useRef<number>(-1);
 
   const stateRef = useRef({
     started: false,
@@ -272,9 +295,10 @@ export default function DownloadPage() {
     textFireworks: [] as TextFirework[],
     nextBgTime: Infinity,
     blocks: [] as BlockState[],
-    bgLimit: 3,
+    bgLimit: 2,
     dense: false,
     spawnText: null as ((text: string) => void) | null,
+    spawnCountdown: null as ((num: string) => void) | null,
   });
 
   useEffect(() => {
@@ -290,9 +314,10 @@ export default function DownloadPage() {
     const now = new Date();
     const isJan1 = now.getMonth() === 0 && now.getDate() === 1;
     setIsNewYearDay(isJan1);
-    if (isJan1) setEggMode(true);
 
     if (isJan1) {
+      setEggMode(true);
+
       const key = `new-year-egg-${now.getFullYear()}`;
       if (!localStorage.getItem(key)) {
         localStorage.setItem(key, '1');
@@ -301,110 +326,125 @@ export default function DownloadPage() {
         setEggBanner(sign);
         setTimeout(() => setEggBanner(''), 9000);
       }
+
+      // 元旦当天：整点触发一次祝福烟花（克制，避免频繁打扰）
+      lastHourRef.current = now.getHours();
+
+      jan1TimerRef.current = window.setInterval(() => {
+        const d = new Date();
+        const h = d.getHours();
+        if (h === lastHourRef.current) return;
+        lastHourRef.current = h;
+
+        const spawn = stateRef.current.spawnText;
+        if (!spawn) return;
+        if (stateRef.current.textFireworks.length > 0) return;
+
+        const text = BLESS_TEXTS[Math.floor(Math.random() * BLESS_TEXTS.length)];
+        spawn(text);
+      }, 30000);
     }
+
+    return () => {
+      if (jan1TimerRef.current) {
+        clearInterval(jan1TimerRef.current);
+        jan1TimerRef.current = null;
+      }
+    };
   }, []);
 
-  // 距离元旦的倒计时 + 最后 10 秒数字烟花
+  // 距离元旦倒计时 + 最后 10 秒数字烟花 + 到点进入彩蛋
   useEffect(() => {
-    const getTarget = () => {
-      const now = new Date();
-      return new Date(now.getFullYear() + 1, 0, 1, 0, 0, 0);
-    };
-
+    const getTarget = () => new Date(new Date().getFullYear() + 1, 0, 1, 0, 0, 0);
     let target = getTarget();
+    let lastRenderedSec = -1;
 
     const tick = () => {
       const now = Date.now();
       const diff = target.getTime() - now;
 
       if (diff <= 0) {
-        setCelebrating(true);
-        setEggMode(true);
-        setCountdown({ days: 0, hours: 0, minutes: 0, seconds: 0 });
-
         if (!newYearTriggeredRef.current) {
           newYearTriggeredRef.current = true;
-          stateRef.current.dense = true;
-          stateRef.current.bgLimit = 4;
-          setTimeout(() => {
-            stateRef.current.dense = false;
-            stateRef.current.bgLimit = 3;
-          }, 18000);
+          setCelebrating(true);
+          setEggMode(true);
+          setCountdown({ days: 0, hours: 0, minutes: 0, seconds: 0 });
+          lastSecondFiredRef.current = -1;
         }
-
         target = getTarget();
         return;
       }
 
       const s = Math.floor(diff / 1000);
-      setCountdown({
-        days: Math.floor(s / 86400),
-        hours: Math.floor((s % 86400) / 3600),
-        minutes: Math.floor((s % 3600) / 60),
-        seconds: s % 60,
-      });
+      if (s !== lastRenderedSec) {
+        lastRenderedSec = s;
+        setCountdown({
+          days: Math.floor(s / 86400),
+          hours: Math.floor((s % 86400) / 3600),
+          minutes: Math.floor((s % 3600) / 60),
+          seconds: s % 60,
+        });
+      }
 
+      // 最后 10 秒：10 → 1 数字烟花
       if (diff <= 10000 && diff > 0) {
-        if (s !== lastSecondFiredRef.current) {
-          lastSecondFiredRef.current = s;
-          stateRef.current.spawnText?.(String(s));
+        const sec = Math.ceil(diff / 1000);
+        if (sec >= 1 && sec <= 10 && sec !== lastSecondFiredRef.current) {
+          lastSecondFiredRef.current = sec;
+          stateRef.current.spawnCountdown?.(String(sec));
         }
       }
     };
 
     tick();
-    const t = setInterval(tick, 1000);
+    const t = setInterval(tick, 250);
     return () => clearInterval(t);
   }, []);
 
-  // 彩蛋模式：带字烟花随机常驻，一次一条
+  // 彩蛋模式常驻：随机间隔放祝福文字烟花
   useEffect(() => {
-    if (!eggMode || !clicked) return;
+    if (!eggMode) return;
 
-    const timer = window.setInterval(() => {
+    stateRef.current.dense = true;
+    stateRef.current.bgLimit = 4;
+    stateRef.current.nextBgTime = Math.min(
+      stateRef.current.nextBgTime,
+      performance.now() + 300
+    );
+
+    let cancelled = false;
+    let nextTimer = 0;
+
+    const fireOne = () => {
+      if (cancelled) return;
       if (document.hidden) return;
-      if (!eggMode) return;
       if (stateRef.current.textFireworks.length > 0) return;
 
       const text = BLESS_TEXTS[Math.floor(Math.random() * BLESS_TEXTS.length)];
       stateRef.current.spawnText?.(text);
-    }, 12000 + Math.random() * 6000);
-
-    return () => clearInterval(timer);
-  }, [eggMode, clicked]);
-
-  // 预览：3 秒倒计时后放一条随机带字烟花
-  const startPreview = () => {
-    const now = performance.now();
-    if (now - lastPreviewAtRef.current < 3500) return;
-    lastPreviewAtRef.current = now;
-
-    previewTimersRef.current.forEach(t => clearTimeout(t));
-    previewTimersRef.current = [];
-
-    setClicked(true);
-    setEggMode(true);
-    setPreviewCountdown(3);
-
-    [2, 1, 0].forEach((val, idx) => {
-      const id = window.setTimeout(() => {
-        if (val > 0) {
-          setPreviewCountdown(val);
-        } else {
-          setPreviewCountdown(null);
-          const text = BLESS_TEXTS[Math.floor(Math.random() * BLESS_TEXTS.length)];
-          stateRef.current.spawnText?.(text);
-        }
-      }, (idx + 1) * 1000);
-      previewTimersRef.current.push(id);
-    });
-  };
-
-  useEffect(() => {
-    return () => {
-      previewTimersRef.current.forEach(t => clearTimeout(t));
     };
-  }, []);
+
+    const scheduleNext = () => {
+      if (cancelled) return;
+      const delay = 7000 + Math.random() * 6000;
+      nextTimer = window.setTimeout(() => {
+        fireOne();
+        scheduleNext();
+      }, delay);
+    };
+
+    const firstTimer = window.setTimeout(() => {
+      if (cancelled) return;
+      fireOne();
+      scheduleNext();
+    }, 600);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(firstTimer);
+      clearTimeout(nextTimer);
+    };
+  }, [eggMode]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -624,6 +664,7 @@ export default function DownloadPage() {
       el.style.opacity = '0';
       el.style.position = 'relative';
       el.style.zIndex = '10';
+      el.style.pointerEvents = 'auto';
 
       void el.offsetHeight;
 
@@ -640,29 +681,35 @@ export default function DownloadPage() {
       }, 2100);
     };
 
-    const spawnText = (text: string) => {
-      const centerX = width * (0.3 + Math.random() * 0.4);
-      const centerY = height * (0.18 + Math.random() * 0.14);
+    const spawnTextBase = (text: string, isCountdown: boolean) => {
+      const centerX = isCountdown ? width * 0.5 : width * (0.3 + Math.random() * 0.4);
+      const centerY = isCountdown ? height * 0.36 : height * (0.18 + Math.random() * 0.14);
 
-      const points = getTextPoints(text, width, height, centerX, centerY);
+      const points = getTextPoints(text, width, height, centerX, centerY, isCountdown);
       if (points.length === 0) return;
 
-      const sideOffsets: [number, number][] = [
-        [-width * 0.26, -height * 0.02],
-        [width * 0.26, -height * 0.02],
-      ];
-      sideOffsets.forEach(([ox, oy]) => {
-        const sx = Math.max(20, Math.min(width - 20, centerX + ox));
-        const tx = sx + (Math.random() - 0.5) * 80;
-        const ty = Math.max(70, centerY + oy);
-        pushBgFirework(sx, height + 10, tx, ty, 0.95 + Math.random() * 0.2, 'peony');
-      });
+      if (!isCountdown) {
+        const sideOffsets: [number, number][] = [
+          [-width * 0.26, -height * 0.02],
+          [width * 0.26, -height * 0.02],
+          [0, -height * 0.12],
+        ];
+        sideOffsets.forEach(([ox, oy]) => {
+          const sx = Math.max(20, Math.min(width - 20, centerX + ox));
+          const tx = sx + (Math.random() - 0.5) * 80;
+          const ty = Math.max(70, centerY + oy);
+          pushBgFirework(sx, height + 10, tx, ty, 0.95 + Math.random() * 0.2, 'peony');
+        });
+      }
 
       const particles: TextParticle[] = points.map(pt => {
-        const startX = pt.x + (Math.random() - 0.5) * 60;
+        const startX = pt.x + (Math.random() - 0.5) * (isCountdown ? 40 : 60);
         const startY = height + 20 + Math.random() * 60;
-        const cx = startX + (pt.x - startX) * 0.55 + (Math.random() - 0.5) * 90;
-        const cy = height * 0.42 + (Math.random() - 0.5) * 60;
+        const cx =
+          startX +
+          (pt.x - startX) * (isCountdown ? 0.5 : 0.55) +
+          (Math.random() - 0.5) * (isCountdown ? 40 : 90);
+        const cy = height * (isCountdown ? 0.52 : 0.42) + (Math.random() - 0.5) * 60;
 
         return {
           sx: startX,
@@ -672,30 +719,36 @@ export default function DownloadPage() {
           tx: pt.x,
           ty: pt.y,
           elapsed: 0,
-          duration: 1.2 + Math.random() * 0.35,
-          delay: Math.random() * 0.35,
-          color: Math.random() < 0.55
-            ? '#FFE8A3'
-            : PALETTE[Math.floor(Math.random() * PALETTE.length)],
-          size: 1.4 + Math.random() * 0.9,
+          duration: isCountdown
+            ? 0.38 + Math.random() * 0.16
+            : 1.3 + Math.random() * 0.35,
+          delay: Math.random() * (isCountdown ? 0.06 : 0.35),
+          color: isCountdown
+            ? (Math.random() < 0.65 ? '#FFFFFF' : '#FFD700')
+            : (Math.random() < 0.55
+                ? '#FFE8A3'
+                : PALETTE[Math.floor(Math.random() * PALETTE.length)]),
+          size: isCountdown ? 1.7 + Math.random() * 0.8 : 1.4 + Math.random() * 0.9,
           trail: [],
-          trailLen: 5 + Math.floor(Math.random() * 4),
+          trailLen: isCountdown ? 4 : 5 + Math.floor(Math.random() * 4),
         };
       });
 
       const sparks: SparkOnText[] = [];
-      for (let i = 0; i < 140; i++) {
-        const p = points[Math.floor(Math.random() * points.length)];
-        sparks.push({
-          baseX: p.x,
-          baseY: p.y,
-          phase: Math.random() * Math.PI * 2,
-          color: Math.random() < 0.55
-            ? '#FFE8A3'
-            : PALETTE[Math.floor(Math.random() * PALETTE.length)],
-          size: 1.1 + Math.random() * 1.1,
-          speed: 0.45 + Math.random() * 0.35,
-        });
+      if (!isCountdown) {
+        for (let i = 0; i < 140; i++) {
+          const p = points[Math.floor(Math.random() * points.length)];
+          sparks.push({
+            baseX: p.x,
+            baseY: p.y,
+            phase: Math.random() * Math.PI * 2,
+            color: Math.random() < 0.55
+              ? '#FFE8A3'
+              : PALETTE[Math.floor(Math.random() * PALETTE.length)],
+            size: 1.1 + Math.random() * 1.1,
+            speed: 0.45 + Math.random() * 0.35,
+          });
+        }
       }
 
       stateRef.current.textFireworks.length = 0;
@@ -710,21 +763,24 @@ export default function DownloadPage() {
         text,
         centerX,
         centerY,
+        isCountdown,
       });
 
       stateRef.current.flashes.push({
         x: centerX,
-        y: height * 0.55,
+        y: height * (isCountdown ? 0.45 : 0.55),
         color: '#FFFFFF',
         bornAt: performance.now(),
-        life: 0.9,
-        size: 130,
+        life: isCountdown ? 0.45 : 0.9,
+        size: isCountdown ? 90 : 130,
       });
 
-      stateRef.current.nextBgTime = performance.now() + 2000;
+      stateRef.current.nextBgTime =
+        performance.now() + (isCountdown ? 600 : 3200);
     };
 
-    stateRef.current.spawnText = spawnText;
+    stateRef.current.spawnText = (text: string) => spawnTextBase(text, false);
+    stateRef.current.spawnCountdown = (num: string) => spawnTextBase(num, true);
 
     const spawnBgFirework = () => {
       if (stateRef.current.bgFireworks.length >= stateRef.current.bgLimit) return;
@@ -852,16 +908,12 @@ export default function DownloadPage() {
 
       const textActive = stateRef.current.textFireworks.length > 0;
 
-      if (now >= stateRef.current.nextBgTime) {
+      if (!textActive && now >= stateRef.current.nextBgTime) {
         spawnBgFirework();
-
-        if (textActive) {
-          stateRef.current.nextBgTime = now + 1800 + Math.random() * 800;
-        } else if (stateRef.current.dense) {
-          stateRef.current.nextBgTime = now + 520 + Math.random() * 380;
-        } else {
-          stateRef.current.nextBgTime = now + 780 + Math.random() * 520;
-        }
+        stateRef.current.nextBgTime =
+          now +
+          (stateRef.current.dense ? 320 : 900) +
+          Math.random() * (stateRef.current.dense ? 300 : 700);
       }
 
       for (let i = stateRef.current.bgFireworks.length - 1; i >= 0; i--) {
@@ -905,288 +957,425 @@ export default function DownloadPage() {
               x: fw.targetX,
               y: fw.targetY,
               color: fw.color,
-                            bornAt: now,
-              life: 0.9,
-              size: 120,
-            });
-          }
-        } else {
-          // 处理爆炸后的粒子
-          const ps = fw.particles;
-          for (let j = ps.length - 1; j >= 0; j--) {
-            const p = ps[j];
-            p.trail.push({ x: p.x, y: p.y });
-            if (p.trail.length > p.trailLen) p.trail.shift();
-
-            p.vx *= p.drag;
-            p.vy *= p.drag;
-            p.vy += p.gravity;
-            p.x += p.vx;
-            p.y += p.vy;
-            p.alpha -= p.decay;
-
-            if (p.alpha <= 0) {
-              ps.splice(j, 1);
-              continue;
-            }
-
-            ctx.globalAlpha = Math.max(0, p.alpha);
-            if (p.trailLen > 0 && p.trail.length > 1) {
-              ctx.strokeStyle = p.color;
-              ctx.lineWidth = p.size * 0.5;
-              ctx.lineCap = 'round';
-              ctx.beginPath();
-              ctx.moveTo(p.trail[0].x, p.trail[0].y);
-              for (let k = 1; k < p.trail.length; k++) {
-                ctx.lineTo(p.trail[k].x, p.trail[k].y);
-              }
-              ctx.stroke();
-            }
-            ctx.fillStyle = p.color;
-            ctx.beginPath();
-            ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-            ctx.fill();
-          }
-          ctx.globalAlpha = 1;
-
-          if (!fw.innerDone && now >= fw.innerBurstAt) {
-            fw.innerDone = true;
-            stateRef.current.flashes.push({
-              x: fw.targetX,
-              y: fw.targetY,
-              color: fw.innerColor,
               bornAt: now,
-              life: 0.5,
+              life: 0.4,
               size: 60,
             });
           }
-
-          if (ps.length === 0) {
+        } else {
+          const age = (now - fw.explodedAt) / 1000;
+          if (age > 1.5) {
             stateRef.current.bgFireworks.splice(i, 1);
-          }
-        }
-      }
-
-      // ===== 处理文字烟花 =====
-      for (let i = stateRef.current.textFireworks.length - 1; i >= 0; i--) {
-        const tf = stateRef.current.textFireworks[i];
-        const age = (now - tf.bornAt) / 1000;
-
-        if (age < STABLE_END) {
-          const isStable = age >= FLY_END;
-          const isCross = age >= CROSS_END;
-
-          for (const p of tf.particles) {
-            p.elapsed += dt;
-            if (p.elapsed < p.delay) continue;
-
-            let x: number, y: number;
-            if (isStable) {
-              x = p.tx + Math.sin(now * 0.003 + p.sx * 0.01) * 1.5;
-              y = p.ty + Math.cos(now * 0.004 + p.sy * 0.01) * 1.5;
-            } else if (isCross) {
-              const ct = Math.min(1, (age - FLY_END) / (CROSS_END - FLY_END));
-              x = p.cx * (1 - ct) + p.tx * ct;
-              y = p.cy * (1 - ct) + p.ty * ct;
-            } else {
-              const t = Math.min(1, (p.elapsed - p.delay) / p.duration);
-              const e = easeOutCubic(t);
-              const inv = 1 - e;
-              x = inv * inv * p.sx + 2 * inv * e * p.cx + e * e * p.tx;
-              y = inv * inv * p.sy + 2 * inv * e * p.cy + e * e * p.ty;
-            }
-
-            p.trail.push({ x, y });
-            if (p.trail.length > p.trailLen) p.trail.shift();
-
-            ctx.globalAlpha = 1;
-            if (p.trail.length > 1) {
-              ctx.strokeStyle = p.color;
-              ctx.lineWidth = p.size * 0.5;
-              ctx.lineCap = 'round';
-              ctx.beginPath();
-              ctx.moveTo(p.trail[0].x, p.trail[0].y);
-              for (let k = 1; k < p.trail.length; k++) {
-                ctx.lineTo(p.trail[k].x, p.trail[k].y);
-              }
-              ctx.stroke();
-            }
-            ctx.fillStyle = p.color;
-            ctx.beginPath();
-            ctx.arc(x, y, p.size, 0, Math.PI * 2);
-            ctx.fill();
+            continue;
           }
 
-          if (isStable) {
-            for (const sp of tf.sparks) {
-              const sx = sp.baseX + Math.sin(now * 0.005 * sp.speed + sp.phase) * 3;
-              const sy = sp.baseY + Math.cos(now * 0.006 * sp.speed + sp.phase) * 3;
-              const alpha = 0.5 + 0.5 * Math.sin(now * 0.008 * sp.speed + sp.phase);
-              ctx.globalAlpha = Math.max(0, alpha);
-              ctx.fillStyle = sp.color;
-              ctx.beginPath();
-              ctx.arc(sx, sy, sp.size, 0, Math.PI * 2);
-              ctx.fill();
-            }
-            ctx.globalAlpha = 1;
-          }
-        }
-
-        if (age >= STABLE_END) {
-          if (!tf.fadeInit) {
-            tf.fadeInit = true;
-            for (const p of tf.particles) {
-              tf.fadeParticles.push({
-                x: p.tx,
-                y: p.ty,
-                vx: (Math.random() - 0.5) * 0.8,
-                vy: -0.3 - Math.random() * 0.6,
-                size: p.size * (0.5 + Math.random() * 0.3),
-                color: p.color,
+          if (!fw.innerDone && now >= fw.innerBurstAt) {
+            fw.innerDone = true;
+            const innerCount = 8;
+            for (let k = 0; k < innerCount; k++) {
+              const a = (Math.PI * 2 * k) / innerCount + Math.random() * 0.2;
+              const sp = 1.2 + Math.random() * 1.0;
+              fw.particles.push({
+                x: fw.targetX,
+                y: fw.targetY,
+                vx: Math.cos(a) * sp,
+                vy: Math.sin(a) * sp,
+                alpha: 1,
+                decay: 0.022 + Math.random() * 0.01,
+                color: fw.innerColor,
+                size: 1.5 + Math.random() * 0.6,
+                gravity: 0.025,
+                drag: 0.97,
+                trailLen: 2,
                 trail: [],
               });
             }
           }
 
-          const fadeT = Math.min(1, (age - STABLE_END) / (FADE_END - STABLE_END));
-          const fadeAlpha = 1 - fadeT;
+          for (const p of fw.particles) {
+            if (p.alpha <= 0) continue;
 
-          for (let j = tf.fadeParticles.length - 1; j >= 0; j--) {
-            const fp = tf.fadeParticles[j];
-            fp.trail.push({ x: fp.x, y: fp.y });
-            if (fp.trail.length > 6) fp.trail.shift();
-            fp.vx *= 0.99;
-            fp.vy += 0.008;
-            fp.x += fp.vx;
-            fp.y += fp.vy;
+            p.vy += p.gravity;
+            p.vx *= p.drag;
+            p.vy *= p.drag;
+            p.x += p.vx;
+            p.y += p.vy;
+            p.alpha -= p.decay;
+            if (p.alpha <= 0) continue;
 
-            ctx.globalAlpha = fadeAlpha * 0.8;
-            if (fp.trail.length > 1) {
-              ctx.strokeStyle = fp.color;
-              ctx.lineWidth = fp.size * 0.4;
+            if (p.trailLen > 0) {
+              p.trail.push({ x: p.x, y: p.y });
+              if (p.trail.length > p.trailLen) p.trail.shift();
+            }
+
+            ctx.globalAlpha = Math.max(0, p.alpha);
+            ctx.fillStyle = p.color;
+
+            if (p.trailLen > 0 && p.trail.length > 1) {
+              ctx.strokeStyle = p.color;
+              ctx.lineWidth = p.size * 0.7;
               ctx.beginPath();
-              ctx.moveTo(fp.trail[0].x, fp.trail[0].y);
-              for (let k = 1; k < fp.trail.length; k++) {
-                ctx.lineTo(fp.trail[k].x, fp.trail[k].y);
+              ctx.moveTo(p.trail[0].x, p.trail[0].y);
+              for (let j = 1; j < p.trail.length; j++) {
+                ctx.lineTo(p.trail[j].x, p.trail[j].y);
               }
               ctx.stroke();
             }
-            ctx.fillStyle = fp.color;
-            ctx.beginPath();
-            ctx.arc(fp.x, fp.y, fp.size, 0, Math.PI * 2);
-            ctx.fill();
-          }
-          ctx.globalAlpha = 1;
 
-          if (age >= FADE_END) {
-            stateRef.current.textFireworks.splice(i, 1);
+            ctx.fillRect(p.x - p.size * 0.7, p.y - p.size * 0.7, p.size * 1.4, p.size * 1.4);
           }
         }
       }
 
-      // ===== 处理 Mars 粒子 =====
-      for (let i = stateRef.current.mars.length - 1; i >= 0; i--) {
-        const m = stateRef.current.mars[i];
-        m.elapsed += dt;
-        if (m.elapsed < m.delay) continue;
+      // 文字烟花（祝福文字 + 倒计时数字）
+      for (let i = stateRef.current.textFireworks.length - 1; i >= 0; i--) {
+        const tf = stateRef.current.textFireworks[i];
+        const age = (now - tf.bornAt) / 1000;
+        const isCd = tf.isCountdown;
 
-        const t = Math.min(1, (m.elapsed - m.delay) / m.duration);
-        const e = easeOutCubic(t);
-        const inv = 1 - e;
-        const x = inv * inv * m.sx + 2 * inv * e * m.cx + e * e * m.tx;
-        const y = inv * inv * m.sy + 2 * inv * e * m.cy + e * e * m.ty;
+        const flyEnd = isCd ? CD_FLY_END : FLY_END;
+        const crossEnd = isCd ? CD_CROSS_END : CROSS_END;
+        const stableEnd = isCd ? CD_HOLD_END : STABLE_END;
+        const fadeEnd = isCd ? CD_FADE_END : FADE_END;
 
-        m.trail.push({ x, y });
-        if (m.trail.length > 8) m.trail.shift();
+        if (age > fadeEnd) {
+          stateRef.current.textFireworks.splice(i, 1);
+          continue;
+        }
 
-        ctx.globalAlpha = 1;
-        if (m.trail.length > 1) {
-          ctx.strokeStyle = m.color;
-          ctx.lineWidth = m.size * 0.6;
-          ctx.lineCap = 'round';
+        const crossT =
+          age < flyEnd
+            ? 0
+            : age < crossEnd
+            ? (age - flyEnd) / (crossEnd - flyEnd)
+            : 1;
+        const fadeOutT =
+          age > stableEnd
+            ? Math.max(0, 1 - (age - stableEnd) / (fadeEnd - stableEnd))
+            : 1;
+
+        // 飞行粒子：自下而上的抛物线 + 拖尾
+        const particleAlpha = 1 - crossT;
+        if (particleAlpha > 0.01) {
+          for (const p of tf.particles) {
+            if (p.delay > 0) {
+              p.delay -= dt;
+              continue;
+            }
+            p.elapsed += dt;
+            const t = Math.min(1, p.elapsed / p.duration);
+            const e = easeOutCubic(t);
+
+            const x =
+              (1 - e) * (1 - e) * p.sx +
+              2 * (1 - e) * e * p.cx +
+              e * e * p.tx;
+            const y =
+              (1 - e) * (1 - e) * p.sy +
+              2 * (1 - e) * e * p.cy +
+              e * e * p.ty;
+
+            p.trail.push({ x, y });
+            if (p.trail.length > p.trailLen) p.trail.shift();
+
+            ctx.globalAlpha = particleAlpha * 0.95;
+            ctx.strokeStyle = p.color;
+            ctx.fillStyle = p.color;
+            ctx.lineCap = 'round';
+            ctx.lineWidth = p.size * 0.75;
+
+            if (p.trail.length > 1) {
+              ctx.beginPath();
+              ctx.moveTo(p.trail[0].x, p.trail[0].y);
+              for (let j = 1; j < p.trail.length; j++) {
+                ctx.lineTo(p.trail[j].x, p.trail[j].y);
+              }
+              ctx.stroke();
+            }
+
+            ctx.fillRect(x - p.size, y - p.size, p.size * 2, p.size * 2);
+          }
+        }
+
+        // 文字图像：柔和渐显，低亮 + 慢呼吸（倒计时更亮）
+        if (age > flyEnd) {
+          const images = getTextImages(tf.text, width, height, tf.centerX, tf.centerY, isCd);
+          if (images) {
+            const cross = age < crossEnd
+              ? Math.pow((age - flyEnd) / (crossEnd - flyEnd), 1.6)
+              : 1;
+            const breath = isCd
+              ? 0.9
+              : 0.42 + 0.12 * Math.sin((now - tf.bornAt) / 680);
+            const vis = Math.min(cross, fadeOutT);
+
+            ctx.globalAlpha = breath * vis;
+            ctx.drawImage(images.glow, 0, 0);
+
+            ctx.globalAlpha = (isCd ? 0.85 : 0.45) * vis;
+            ctx.drawImage(images.sharp, 0, 0);
+          }
+        }
+
+        if (!isCd) {
+          // 字面火星：慢速游走 + 拖尾，柔和低亮
+          if (age > CROSS_END) {
+            const vis = Math.min(crossT, fadeOutT);
+            for (const s of tf.sparks) {
+              const wobbleX = Math.sin((now / 620) * s.speed + s.phase) * 6;
+              const wobbleY = Math.cos((now / 740) * s.speed + s.phase) * 4;
+
+              const x = s.baseX + wobbleX;
+              const y = s.baseY + wobbleY;
+
+              const tailX = x - wobbleX * 0.55;
+              const tailY = y - wobbleY * 0.55;
+
+              ctx.globalAlpha = vis * 0.55;
+              ctx.strokeStyle = s.color;
+              ctx.lineWidth = s.size * 0.7;
+              ctx.lineCap = 'round';
+              ctx.beginPath();
+              ctx.moveTo(tailX, tailY);
+              ctx.lineTo(x, y);
+              ctx.stroke();
+
+              ctx.fillStyle = s.color;
+              ctx.fillRect(x - s.size, y - s.size, s.size * 2, s.size * 2);
+            }
+          }
+
+          // 星尘
+          if (age > CROSS_END && age < STABLE_END) {
+            if (now - tf.lastAmbientAt > 320) {
+              tf.lastAmbientAt = now;
+              for (let k = 0; k < 2; k++) {
+                const p = tf.particles[Math.floor(Math.random() * tf.particles.length)];
+                tf.starDusts.push({
+                  x: p.tx + (Math.random() - 0.5) * 8,
+                  y: p.ty + (Math.random() - 0.5) * 8,
+                  vx: (Math.random() - 0.5) * 12,
+                  vy: -10 - Math.random() * 16,
+                  size: 1.2 + Math.random() * 1.2,
+                  bornAt: now,
+                  life: 1.6 + Math.random() * 1.4,
+                  color: Math.random() < 0.7
+                    ? '#FFE8A3'
+                    : PALETTE[Math.floor(Math.random() * PALETTE.length)],
+                  swayPhase: Math.random() * Math.PI * 2,
+                });
+              }
+            }
+          }
+
+          for (let k = tf.starDusts.length - 1; k >= 0; k--) {
+            const sd = tf.starDusts[k];
+            const sdAge = (now - sd.bornAt) / 1000;
+            if (sdAge > sd.life) {
+              tf.starDusts.splice(k, 1);
+              continue;
+            }
+            const t = sdAge / sd.life;
+            const sway = Math.sin(sd.swayPhase + sdAge * 2.0) * 5;
+            const x = sd.x + sd.vx * sdAge + sway;
+            const y = sd.y + sd.vy * sdAge + sdAge * sdAge * 2.4;
+            const alpha = Math.sin(t * Math.PI);
+
+            ctx.globalAlpha = alpha * 0.65;
+            ctx.strokeStyle = sd.color;
+            ctx.lineWidth = sd.size * 0.7;
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineTo(x - sd.vx * 0.06, y - sd.vy * 0.06);
+            ctx.stroke();
+
+            ctx.fillStyle = sd.color;
+            ctx.fillRect(x - sd.size, y - sd.size, sd.size * 2, sd.size * 2);
+          }
+
+          // 淡出飘散
+          if (age > STABLE_END) {
+            if (!tf.fadeInit) {
+              tf.fadeInit = true;
+              const sampleCount = Math.min(200, tf.particles.length);
+              for (let k = 0; k < sampleCount; k++) {
+                const p = tf.particles[Math.floor(Math.random() * tf.particles.length)];
+                tf.fadeParticles.push({
+                  x: p.tx,
+                  y: p.ty,
+                  vx: (Math.random() - 0.5) * 26,
+                  vy: -6 - Math.random() * 20,
+                  size: 1.2 + Math.random() * 1.2,
+                  color: Math.random() < 0.7
+                    ? '#FFE8A3'
+                    : PALETTE[Math.floor(Math.random() * PALETTE.length)],
+                  trail: [],
+                });
+              }
+            }
+
+            const fadeT = (age - STABLE_END) / (FADE_END - STABLE_END);
+            const drag = Math.pow(0.958, dt * 60);
+
+            for (const fp of tf.fadeParticles) {
+              fp.vx *= drag;
+              fp.vy = fp.vy * drag + 14 * dt;
+              fp.x += fp.vx * dt * 2.1;
+              fp.y += fp.vy * dt * 2.1;
+
+              fp.trail.push({ x: fp.x, y: fp.y });
+              if (fp.trail.length > 4) fp.trail.shift();
+
+              const alpha = Math.max(0, (1 - fadeT) * 0.85);
+
+              ctx.globalAlpha = alpha;
+              ctx.strokeStyle = fp.color;
+              ctx.fillStyle = fp.color;
+              ctx.lineWidth = fp.size * 0.75;
+              ctx.lineCap = 'round';
+
+              if (fp.trail.length > 1) {
+                ctx.beginPath();
+                ctx.moveTo(fp.trail[0].x, fp.trail[0].y);
+                for (let j = 1; j < fp.trail.length; j++) {
+                  ctx.lineTo(fp.trail[j].x, fp.trail[j].y);
+                }
+                ctx.stroke();
+              }
+
+              ctx.fillRect(fp.x - fp.size, fp.y - fp.size, fp.size * 2, fp.size * 2);
+            }
+          }
+        }
+      }
+
+      for (let i = stateRef.current.bursts.length - 1; i >= 0; i--) {
+        const p = stateRef.current.bursts[i];
+        p.vy += p.gravity;
+        p.vx *= p.drag;
+        p.vy *= p.drag;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.alpha -= p.decay;
+
+        if (p.alpha <= 0 || p.y > height + 40) {
+          stateRef.current.bursts.splice(i, 1);
+          continue;
+        }
+
+        if (p.trailLen > 0) {
+          p.trail.push({ x: p.x, y: p.y });
+          if (p.trail.length > p.trailLen) p.trail.shift();
+        }
+
+        ctx.globalAlpha = Math.max(0, p.alpha);
+        ctx.fillStyle = p.color;
+
+        if (p.trailLen > 0 && p.trail.length > 1) {
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = p.size * 0.75;
           ctx.beginPath();
-          ctx.moveTo(m.trail[0].x, m.trail[0].y);
-          for (let k = 1; k < m.trail.length; k++) {
-            ctx.lineTo(m.trail[k].x, m.trail[k].y);
+          ctx.moveTo(p.trail[0].x, p.trail[0].y);
+          for (let j = 1; j < p.trail.length; j++) {
+            ctx.lineTo(p.trail[j].x, p.trail[j].y);
           }
           ctx.stroke();
         }
+
+        ctx.fillRect(p.x - p.size * 0.7, p.y - p.size * 0.7, p.size * 1.4, p.size * 1.4);
+      }
+
+      for (let i = stateRef.current.mars.length - 1; i >= 0; i--) {
+        const m = stateRef.current.mars[i];
+
+        if (m.delay > 0) {
+          m.delay -= dt;
+          continue;
+        }
+
+        m.elapsed += dt;
+        const t = Math.min(1, m.elapsed / m.duration);
+        const e = easeOutCubic(t);
+
+        const x =
+          (1 - e) * (1 - e) * m.sx +
+          2 * (1 - e) * e * m.cx +
+          e * e * m.tx;
+        const y =
+          (1 - e) * (1 - e) * m.sy +
+          2 * (1 - e) * e * m.cy +
+          e * e * m.ty;
+
+        m.trail.push({ x, y });
+        if (m.trail.length > 10) m.trail.shift();
+
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = m.color;
         ctx.fillStyle = m.color;
+        ctx.lineWidth = m.size;
+        ctx.lineCap = 'round';
+
+        if (m.trail.length > 1) {
+          ctx.beginPath();
+          ctx.moveTo(m.trail[0].x, m.trail[0].y);
+          for (let j = 1; j < m.trail.length; j++) {
+            ctx.lineTo(m.trail[j].x, m.trail[j].y);
+          }
+          ctx.stroke();
+        }
+
         ctx.beginPath();
         ctx.arc(x, y, m.size, 0, Math.PI * 2);
         ctx.fill();
 
         if (t >= 1) {
-          stateRef.current.bursts.push(...createMainBurst(m.tx, m.ty));
+          stateRef.current.flashes.push({
+            x: m.tx,
+            y: m.ty,
+            color: m.color,
+            bornAt: now,
+            life: m.isMain ? 0.9 : 0.6,
+            size: m.isMain ? 30 : 20,
+          });
+
           if (m.isMain && m.targetEl) {
-            const bState = stateRef.current.blocks[m.blockIndex];
-            if (bState && !bState.mainLanded) {
-              bState.mainLanded = true;
-              triggerFlyIn(bState.el, m.tx, m.ty);
+            const block = stateRef.current.blocks[m.blockIndex];
+            if (block && !block.mainLanded) {
+              block.mainLanded = true;
+              triggerFlyIn(m.targetEl, m.tx, m.ty);
             }
           }
+
           stateRef.current.mars.splice(i, 1);
         }
       }
 
-      // ===== 处理 bursts 粒子 =====
-      for (let i = stateRef.current.bursts.length - 1; i >= 0; i--) {
-        const p = stateRef.current.bursts[i];
-        p.trail.push({ x: p.x, y: p.y });
-        if (p.trail.length > p.trailLen) p.trail.shift();
-
-        p.vx *= p.drag;
-        p.vy *= p.drag;
-        p.vy += p.gravity;
-        p.x += p.vx;
-        p.y += p.vy;
-        p.alpha -= p.decay;
-
-        if (p.alpha <= 0) {
-          stateRef.current.bursts.splice(i, 1);
-          continue;
-        }
-
-        ctx.globalAlpha = Math.max(0, p.alpha);
-        if (p.trailLen > 0 && p.trail.length > 1) {
-          ctx.strokeStyle = p.color;
-          ctx.lineWidth = p.size * 0.6;
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(p.trail[0].x, p.trail[0].y);
-          for (let k = 1; k < p.trail.length; k++) {
-            ctx.lineTo(p.trail[k].x, p.trail[k].y);
-          }
-          ctx.stroke();
-        }
-        ctx.fillStyle = p.color;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-
-      // ===== 处理 flashes =====
       for (let i = stateRef.current.flashes.length - 1; i >= 0; i--) {
         const f = stateRef.current.flashes[i];
-        const t = (now - f.bornAt) / 1000 / f.life;
-        if (t >= 1) {
+        const age = (now - f.bornAt) / 1000;
+        if (age > f.life) {
           stateRef.current.flashes.splice(i, 1);
           continue;
         }
-        const radius = f.size * (1 + t * 3);
-        const alpha = (1 - t) * 0.6;
-        const grad = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, radius);
-        grad.addColorStop(0, f.color);
-        grad.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.globalAlpha = alpha;
-        ctx.fillStyle = grad;
+
+        const p = age / f.life;
+        const r = f.size * (0.2 + p * 0.9);
+        const alpha = 1 - p;
+
+        ctx.globalAlpha = alpha * 0.26;
+        ctx.fillStyle = f.color;
         ctx.beginPath();
-        ctx.arc(f.x, f.y, radius, 0, Math.PI * 2);
+        ctx.arc(f.x, f.y, r, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.globalAlpha = alpha * 0.75;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, r * 0.35, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.globalAlpha = 1;
 
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
       raf = requestAnimationFrame(loop);
     };
 
@@ -1195,100 +1384,233 @@ export default function DownloadPage() {
     return () => {
       stopped = true;
       cancelAnimationFrame(raf);
-      window.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('resize', resize);
+      window.removeEventListener('pointerdown', handlePointerDown);
     };
   }, []);
 
+  const latest = apps[0];
+  const pad = (n: number) => String(n).padStart(2, '0');
+
   return (
-    <div className="relative min-h-screen bg-gradient-to-b from-[#0a0a1f] via-[#1a1033] to-[#0a0a1f] text-white overflow-hidden">
-      <canvas ref={canvasRef} className="fixed inset-0 pointer-events-none z-0" />
+    <>
+      <style>{`
+        .ny-root {
+          position: relative; min-height: 100vh; overflow-x: hidden;
+          background:
+            radial-gradient(circle at 20% 10%, rgba(55, 95, 220, .38), transparent 45%),
+            radial-gradient(circle at 80% 20%, rgba(170, 80, 255, .32), transparent 45%),
+            linear-gradient(180deg, #050716 0%, #0a1030 45%, #150b2e 100%);
+          touch-action: manipulation;
+        }
+        .ny-canvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+        .ny-stars {
+          position: fixed; inset: 0; z-index: 1; pointer-events: none;
+          background-image:
+            radial-gradient(1.5px 1.5px at 12% 18%, rgba(255,255,255,.85) 50%, transparent 51%),
+            radial-gradient(1.2px 1.2px at 28% 42%, rgba(255,240,200,.75) 50%, transparent 51%),
+            radial-gradient(1.6px 1.6px at 46% 14%, rgba(190,220,255,.8) 50%, transparent 51%),
+            radial-gradient(1.2px 1.2px at 64% 32%, rgba(255,255,255,.7) 50%, transparent 51%),
+            radial-gradient(1.4px 1.4px at 78% 20%, rgba(255,215,150,.75) 50%, transparent 51%),
+            radial-gradient(1.3px 1.3px at 88% 48%, rgba(190,220,255,.7) 50%, transparent 51%);
+          opacity: .8;
+        }
+        .ny-aurora {
+          position: fixed; border-radius: 50%; filter: blur(95px);
+          opacity: .42; pointer-events: none; z-index: 0;
+          animation: nyAurora 16s ease-in-out infinite alternate;
+        }
+        .ny-aurora-1 { width: 46vw; height: 46vw; left: -12vw; top: -10vw;
+          background: radial-gradient(circle, rgba(90,130,255,.75), rgba(150,100,255,.18) 55%, transparent 72%); }
+        .ny-aurora-2 { width: 42vw; height: 42vw; right: -10vw; top: 14vh;
+          background: radial-gradient(circle, rgba(255,90,140,.55), rgba(124,196,255,.16) 55%, transparent 72%); animation-delay: -5s; }
+        @keyframes nyAurora {
+          0% { transform: translate3d(0,0,0) scale(1); }
+          50% { transform: translate3d(4vw,-3vh,0) scale(1.12); }
+          100% { transform: translate3d(-3vw,4vh,0) scale(.96); }
+        }
+        .ny-content {
+          position: relative; z-index: 5;
+          max-width: 1000px; margin: 0 auto; padding: 26px 20px 90px;
+        }
+        [data-fw] {
+          opacity: 0;
+          pointer-events: none;
+        }
+        .ny-hint {
+          position: fixed; inset: 0; z-index: 4;
+          display: flex; align-items: center; justify-content: center;
+          flex-direction: column; gap: 14px; pointer-events: none;
+          transition: opacity 0.5s ease;
+        }
+        .ny-title {
+          font-size: clamp(2rem, 6.4vw, 4rem); line-height: 1.15; margin-top: 18px;
+          background: linear-gradient(100deg, #FFE8A3, #FFB7C5, #7CC4FF, #FFD700);
+          background-size: 300% 100%;
+          -webkit-background-clip: text; background-clip: text; color: transparent;
+          animation: nyTitle 6s linear infinite;
+        }
+        @keyframes nyTitle { 0% { background-position: 0% 50%; } 100% { background-position: 300% 50%; } }
+        .ny-card {
+          position: relative; padding: 30px; border-radius: 28px;
+          background: linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,.04));
+          border: 1px solid rgba(255,225,150,.30);
+          box-shadow: 0 12px 50px rgba(0,0,0,.35), inset 0 1px 1px rgba(255,255,255,.5);
+          backdrop-filter: blur(20px); overflow: hidden;
+        }
+        .ny-gold-btn {
+          display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+          padding: 14px 32px; border-radius: 999px; border: 1px solid rgba(255,230,160,.7);
+          background: linear-gradient(120deg, #FFD86B, #FF8A8A, #FFB7C5, #FFD86B);
+          background-size: 260% 100%; color: #241634; font-weight: 800;
+          box-shadow: 0 8px 28px rgba(255,170,90,.38), inset 0 1px 1px rgba(255,255,255,.8);
+          animation: nyBtn 3.5s linear infinite;
+        }
+        @keyframes nyBtn { 0% { background-position: 0% 50%; } 100% { background-position: 260% 50%; } }
+        .ny-banner {
+          position: fixed; top: 24px; left: 50%;
+          transform: translateX(-50%);
+          z-index: 999;
+          padding: 10px 20px;
+          border-radius: 999px;
+          background: rgba(20, 14, 45, 0.88);
+          border: 1px solid rgba(255, 220, 140, 0.5);
+          color: #FFE8A3;
+          font-weight: 700;
+          font-size: 0.95rem;
+          backdrop-filter: blur(10px);
+          box-shadow: 0 8px 30px rgba(255, 200, 90, 0.25);
+          animation: bannerSlide 0.5s ease;
+        }
+        @keyframes bannerSlide {
+          from { opacity: 0; transform: translate(-50%, -20px); }
+          to { opacity: 1; transform: translate(-50%, 0); }
+        }
+        .ny-preview-btn {
+          position: fixed; right: 16px; bottom: 16px;
+          z-index: 1000;
+          padding: 8px 16px;
+          border-radius: 999px;
+          background: rgba(20, 14, 45, 0.7);
+          border: 1px solid rgba(255, 220, 140, 0.4);
+          color: #FFE8A3;
+          font-size: 0.85rem;
+          cursor: pointer;
+          backdrop-filter: blur(10px);
+        }
+        @media (max-width: 640px) {
+          .ny-content { padding: 18px 14px 90px; }
+          .ny-card { padding: 20px; }
+        }
+      `}</style>
 
-      <div ref={contentRef} className="relative z-10 max-w-3xl mx-auto px-4 py-12">
-        {eggBanner && (
-          <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-gradient-to-r from-yellow-400 to-pink-500 text-black font-bold px-6 py-3 rounded-full shadow-lg">
-            {eggBanner}
+      <div className="ny-root">
+        <div className="ny-aurora ny-aurora-1" />
+        <div className="ny-aurora ny-aurora-2" />
+        <div className="ny-stars" />
+        <canvas ref={canvasRef} className="ny-canvas" aria-hidden="true" />
+
+        {eggBanner && <div className="ny-banner">{eggBanner}</div>}
+
+        <div className="ny-hint" style={{ opacity: clicked ? 0 : 1 }}>
+          <div style={{ fontSize: '1.4rem', color: '#FFE8A3', fontWeight: 800, textAlign: 'center', padding: '0 20px' }}>
+            🎆 点击屏幕任意位置
           </div>
-        )}
+          <div style={{ opacity: 0.82, color: '#DCE5FF', textAlign: 'center', padding: '0 20px' }}>
+            烟花在点击处炸开，火星四散，内容从落点长出并归位
+          </div>
+        </div>
 
-        <h1 className="text-4xl font-black text-center mb-2 bg-gradient-to-r from-yellow-300 via-pink-400 to-purple-400 bg-clip-text text-transparent">
-          下载中心
-        </h1>
+        <div ref={contentRef} className="ny-content">
+          <div data-fw style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <div style={{ fontWeight: 800, letterSpacing: 1, color: '#EAF2FF' }}>
+              {isNewYearDay ? '🎊 Glass Hub · 元旦快乐' : '✨ Glass Hub · 跨年夜'}
+            </div>
+            <div style={{ display: 'flex', gap: 10 }}>
+              <Link href="/" className="glass" style={{ padding: '8px 16px', borderRadius: 999, color: '#E8ECFF' }}>🏠 首页</Link>
+              <Link href="/admin" className="glass" style={{ padding: '8px 16px', borderRadius: 999, color: '#E8ECFF' }}>🛠️ 后台</Link>
+            </div>
+          </div>
 
-        <div className="text-center mb-8">
-          <p className="text-sm text-white/60 mb-3">
-            {celebrating ? '🎊 新年快乐！' : '距离元旦还有'}
-          </p>
-          <div className="flex justify-center gap-4">
+          <div data-fw style={{ textAlign: 'center', padding: '40px 0 20px' }}>
+            <div className="glass" style={{ display: 'inline-block', padding: '8px 18px', borderRadius: 999, color: '#FFE8A3' }}>
+              {isNewYearDay ? '🎊 元旦快乐 · 新年新起点' : '🎆 公历跨年倒计时'}
+            </div>
+            <h1 className="ny-title">
+              {celebrating ? '🎊 新年快乐 · Happy New Year' : '软件下载 · 跨年夜'}
+            </h1>
+            <p style={{ opacity: 0.84, color: '#D9E3FF', marginTop: 10 }}>
+              {isNewYearDay
+                ? '新的一年，新的资源，新的开始'
+                : '烟花盛放的瞬间，下载按钮飞回原位'}
+            </p>
+          </div>
+
+          <div data-fw style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(64px, 1fr))', gap: 10, maxWidth: 560, margin: '0 auto' }}>
             {[
-              { label: '天', value: countdown.days },
-              { label: '时', value: countdown.hours },
-              { label: '分', value: countdown.minutes },
-              { label: '秒', value: countdown.seconds },
-            ].map(({ label, value }) => (
-              <div key={label} className="text-center">
-                <div className="text-3xl font-black tabular-nums text-yellow-300">
-                  {String(value).padStart(2, '0')}
+              ['DAYS 天', countdown.days],
+              ['HOURS 时', countdown.hours],
+              ['MINS 分', countdown.minutes],
+              ['SECS 秒', countdown.seconds],
+            ].map(([label, val]) => (
+              <div key={label as string} className="glass" style={{ padding: '14px 6px', borderRadius: 18 }}>
+                <div style={{ fontSize: '1.7rem', fontWeight: 800, color: '#FFE8A3', fontVariantNumeric: 'tabular-nums' }}>
+                  {pad(Number(val))}
                 </div>
-                <div className="text-xs text-white/40">{label}</div>
+                <div style={{ fontSize: '.7rem', opacity: 0.7, marginTop: 4, letterSpacing: 1 }}>
+                  {label}
+                </div>
               </div>
             ))}
           </div>
-        </div>
 
-        <div className="text-center mb-8">
-          <button
-            onClick={startPreview}
-            className="px-6 py-2.5 rounded-full bg-gradient-to-r from-yellow-400 to-pink-500 text-black font-bold hover:scale-105 transition-transform active:scale-95"
-          >
-            {previewCountdown !== null
-              ? `倒计时 ${previewCountdown}...`
-              : '🎆 预览烟花'}
-          </button>
-        </div>
-
-        <div className="space-y-4">
-          {apps.map(app => (
-            <div
-              key={app.id}
-              data-fw
-              className="bg-white/5 backdrop-blur border border-white/10 rounded-xl p-5 hover:border-yellow-400/30 transition-colors"
-            >
-              <div className="flex items-start justify-between gap-4">
-                <div className="flex-1">
-                  <div className="flex items-center gap-2 mb-1">
-                    <h3 className="font-bold text-lg">{app.name}</h3>
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-yellow-400/20 text-yellow-300">
-                      v{app.version}
-                    </span>
-                    {app.size && (
-                      <span className="text-xs text-white/40">{app.size}</span>
-                    )}
-                  </div>
-                  {app.description && (
-                    <p className="text-sm text-white/60 mb-2">{app.description}</p>
-                  )}
-                  {app.changelog && (
-                    <p className="text-xs text-white/40">{app.changelog}</p>
-                  )}
+          <div data-fw className="ny-card" style={{ marginTop: 24, textAlign: 'center' }}>
+            {latest ? (
+              <>
+                <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                  <h2 style={{ fontSize: '1.5rem', margin: 0, color: '#F3F6FF' }}>📱 {latest.name}</h2>
+                  <span className="glass" style={{ padding: '4px 12px', borderRadius: 999, color: '#7CC4FF', fontSize: '.84rem' }}>
+                    {latest.version}
+                  </span>
                 </div>
-                <a
-                  href={app.download_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="shrink-0 px-4 py-2 rounded-lg bg-gradient-to-r from-yellow-400 to-pink-500 text-black font-bold text-sm hover:scale-105 transition-transform"
-                >
-                  下载
-                </a>
-              </div>
-            </div>
-          ))}
-
-          {apps.length === 0 && (
-            <div className="text-center text-white/40 py-12">暂无应用</div>
-          )}
+                <p style={{ marginTop: 12, color: '#DCE5FF', opacity: 0.86 }}>
+                  {latest.description || 'Glass Hub 安卓客户端'}
+                </p>
+                <div style={{ marginTop: 22, display: 'inline-flex', gap: 12, flexWrap: 'wrap', justifyContent: 'center' }}>
+                  <a href={latest.download_url} className="ny-gold-btn">⬇️ 立即下载 APK</a>
+                </div>
+                {latest.changelog && (
+                  <div style={{ marginTop: 20, padding: 16, borderRadius: 16, background: 'rgba(255,255,255,.06)', border: '1px solid rgba(255,255,255,.12)', whiteSpace: 'pre-wrap', color: '#E6ECFF', textAlign: 'left' }}>
+                    <strong style={{ color: '#FFE8A3' }}>🎉 更新日志</strong>
+                    {'\n'}{latest.changelog}
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <h2 style={{ color: '#F3F6FF' }}>📱 客户端即将发布</h2>
+                <p style={{ marginTop: 10, color: '#DCE5FF', opacity: 0.85 }}>
+                  后台发布版本后这里会出现下载按钮
+                </p>
+              </>
+            )}
+          </div>
         </div>
+
+        <button
+          className="ny-preview-btn"
+          onClick={() => {
+            setClicked(true);
+            setEggMode(true);
+            if (stateRef.current.textFireworks.length === 0) {
+              const text = BLESS_TEXTS[Math.floor(Math.random() * BLESS_TEXTS.length)];
+              stateRef.current.spawnText?.(text);
+            }
+          }}
+        >
+          🎊 预览跨年彩蛋
+        </button>
       </div>
-    </div>
+    </>
   );
 }
