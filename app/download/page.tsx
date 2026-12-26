@@ -29,13 +29,12 @@ const LUCKY_SIGNS = [
 
 const BLESS_TEXTS = ['新年快乐', '万事如意', '心想事成', '大吉大利', '阖家幸福'];
 
-const MAX_TEXT_POINTS = 620;
+const MAX_TEXT_POINTS = 600;
 
-// 时间节奏：飞行 1.6s（自下而上需要时间）+ 交叉 0.5s + 停留 2.9s + 淡出 1.8s = 6.8s
-const FLY_END = 1.6;
-const CROSS_END = 2.1;
-const STABLE_END = 5.0;
-const FADE_END = 6.8;
+const FLY_END = 1.5;
+const CROSS_END = 2.0;
+const STABLE_END = 4.7;
+const FADE_END = 6.5;
 
 type Kind = 'peony' | 'chrysanthemum' | 'willow' | 'ring';
 
@@ -252,12 +251,17 @@ export default function DownloadPage() {
   const [eggBanner, setEggBanner] = useState('');
   const [isNewYearDay, setIsNewYearDay] = useState(false);
   const [luckySign, setLuckySign] = useState('');
+  const [eggMode, setEggMode] = useState(false);
+
+  // 预览用倒计时：3 → 2 → 1 → 放烟花
+  const [previewCountdown, setPreviewCountdown] = useState<number | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const newYearTriggeredRef = useRef(false);
-  const jan1TimerRef = useRef<number | null>(null);
-  const lastHourRef = useRef<number>(-1);
+  const lastSecondFiredRef = useRef(-1);
+  const lastPreviewAtRef = useRef(0);
+  const previewTimersRef = useRef<number[]>([]);
 
   const stateRef = useRef({
     started: false,
@@ -268,7 +272,7 @@ export default function DownloadPage() {
     textFireworks: [] as TextFirework[],
     nextBgTime: Infinity,
     blocks: [] as BlockState[],
-    bgLimit: 2,
+    bgLimit: 3,
     dense: false,
     spawnText: null as ((text: string) => void) | null,
   });
@@ -286,6 +290,7 @@ export default function DownloadPage() {
     const now = new Date();
     const isJan1 = now.getMonth() === 0 && now.getDate() === 1;
     setIsNewYearDay(isJan1);
+    if (isJan1) setEggMode(true);
 
     if (isJan1) {
       const key = `new-year-egg-${now.getFullYear()}`;
@@ -296,74 +301,41 @@ export default function DownloadPage() {
         setEggBanner(sign);
         setTimeout(() => setEggBanner(''), 9000);
       }
-
-      // 元旦当天：整点触发一次祝福烟花（克制，避免频繁打扰）
-      lastHourRef.current = now.getHours();
-
-      jan1TimerRef.current = window.setInterval(() => {
-        const d = new Date();
-        const h = d.getHours();
-        if (h === lastHourRef.current) return;
-        lastHourRef.current = h;
-
-        const spawn = stateRef.current.spawnText;
-        if (!spawn) return;
-        if (stateRef.current.textFireworks.length > 0) return;
-
-        const text = BLESS_TEXTS[Math.floor(Math.random() * BLESS_TEXTS.length)];
-        spawn(text);
-      }, 30000);
     }
-
-    return () => {
-      if (jan1TimerRef.current) {
-        clearInterval(jan1TimerRef.current);
-        jan1TimerRef.current = null;
-      }
-    };
   }, []);
 
-  const triggerBless = (text: string) => {
-    stateRef.current.spawnText?.(text);
-  };
-
-  const triggerNewYearEgg = () => {
-    if (newYearTriggeredRef.current) return;
-    newYearTriggeredRef.current = true;
-
-    setCelebrating(true);
-    if (!luckySign) {
-      setLuckySign(LUCKY_SIGNS[Math.floor(Math.random() * LUCKY_SIGNS.length)]);
-    }
-
-    stateRef.current.dense = true;
-    stateRef.current.bgLimit = 4;
-    stateRef.current.nextBgTime = performance.now() + 60;
-
-    const pool = [...BLESS_TEXTS].sort(() => Math.random() - 0.5);
-    const picks = pool.slice(0, 3);
-
-    picks.forEach((text, idx) => {
-      setTimeout(() => triggerBless(text), 400 + idx * 8000);
-    });
-
-    setTimeout(() => {
-      stateRef.current.dense = false;
-      stateRef.current.bgLimit = 2;
-    }, 26000);
-  };
-
+  // 距离元旦的倒计时 + 最后 10 秒数字烟花
   useEffect(() => {
-    const target = new Date(new Date().getFullYear() + 1, 0, 1, 0, 0, 0);
+    const getTarget = () => {
+      const now = new Date();
+      return new Date(now.getFullYear() + 1, 0, 1, 0, 0, 0);
+    };
+
+    let target = getTarget();
 
     const tick = () => {
-      const diff = target.getTime() - Date.now();
+      const now = Date.now();
+      const diff = target.getTime() - now;
+
       if (diff <= 0) {
         setCelebrating(true);
+        setEggMode(true);
         setCountdown({ days: 0, hours: 0, minutes: 0, seconds: 0 });
-        triggerNewYearEgg();
+
+        if (!newYearTriggeredRef.current) {
+          newYearTriggeredRef.current = true;
+          stateRef.current.dense = true;
+          stateRef.current.bgLimit = 4;
+          setTimeout(() => {
+            stateRef.current.dense = false;
+            stateRef.current.bgLimit = 3;
+          }, 18000);
+        }
+
+        target = getTarget();
         return;
       }
+
       const s = Math.floor(diff / 1000);
       setCountdown({
         days: Math.floor(s / 86400),
@@ -371,11 +343,67 @@ export default function DownloadPage() {
         minutes: Math.floor((s % 3600) / 60),
         seconds: s % 60,
       });
+
+      if (diff <= 10000 && diff > 0) {
+        if (s !== lastSecondFiredRef.current) {
+          lastSecondFiredRef.current = s;
+          stateRef.current.spawnText?.(String(s));
+        }
+      }
     };
 
     tick();
     const t = setInterval(tick, 1000);
     return () => clearInterval(t);
+  }, []);
+
+  // 彩蛋模式：带字烟花随机常驻，一次一条
+  useEffect(() => {
+    if (!eggMode || !clicked) return;
+
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      if (!eggMode) return;
+      if (stateRef.current.textFireworks.length > 0) return;
+
+      const text = BLESS_TEXTS[Math.floor(Math.random() * BLESS_TEXTS.length)];
+      stateRef.current.spawnText?.(text);
+    }, 12000 + Math.random() * 6000);
+
+    return () => clearInterval(timer);
+  }, [eggMode, clicked]);
+
+  // 预览：3 秒倒计时后放一条随机带字烟花
+  const startPreview = () => {
+    const now = performance.now();
+    if (now - lastPreviewAtRef.current < 3500) return;
+    lastPreviewAtRef.current = now;
+
+    previewTimersRef.current.forEach(t => clearTimeout(t));
+    previewTimersRef.current = [];
+
+    setClicked(true);
+    setEggMode(true);
+    setPreviewCountdown(3);
+
+    [2, 1, 0].forEach((val, idx) => {
+      const id = window.setTimeout(() => {
+        if (val > 0) {
+          setPreviewCountdown(val);
+        } else {
+          setPreviewCountdown(null);
+          const text = BLESS_TEXTS[Math.floor(Math.random() * BLESS_TEXTS.length)];
+          stateRef.current.spawnText?.(text);
+        }
+      }, (idx + 1) * 1000);
+      previewTimersRef.current.push(id);
+    });
+  };
+
+  useEffect(() => {
+    return () => {
+      previewTimersRef.current.forEach(t => clearTimeout(t));
+    };
   }, []);
 
   useEffect(() => {
@@ -619,11 +647,9 @@ export default function DownloadPage() {
       const points = getTextPoints(text, width, height, centerX, centerY);
       if (points.length === 0) return;
 
-      // 旁边 3 发牡丹烟花配合文字（也从底部升起）
       const sideOffsets: [number, number][] = [
         [-width * 0.26, -height * 0.02],
         [width * 0.26, -height * 0.02],
-        [0, -height * 0.12],
       ];
       sideOffsets.forEach(([ox, oy]) => {
         const sx = Math.max(20, Math.min(width - 20, centerX + ox));
@@ -632,11 +658,9 @@ export default function DownloadPage() {
         pushBgFirework(sx, height + 10, tx, ty, 0.95 + Math.random() * 0.2, 'peony');
       });
 
-      // 每颗文字粒子从屏幕底部升起，沿抛物线弧线飞向字形点
       const particles: TextParticle[] = points.map(pt => {
         const startX = pt.x + (Math.random() - 0.5) * 60;
         const startY = height + 20 + Math.random() * 60;
-        // 控制点在路径中上部，让轨迹像烟花抛物线：先向上、再弧形靠向目标
         const cx = startX + (pt.x - startX) * 0.55 + (Math.random() - 0.5) * 90;
         const cy = height * 0.42 + (Math.random() - 0.5) * 60;
 
@@ -648,7 +672,7 @@ export default function DownloadPage() {
           tx: pt.x,
           ty: pt.y,
           elapsed: 0,
-          duration: 1.3 + Math.random() * 0.35,
+          duration: 1.2 + Math.random() * 0.35,
           delay: Math.random() * 0.35,
           color: Math.random() < 0.55
             ? '#FFE8A3'
@@ -659,7 +683,6 @@ export default function DownloadPage() {
         };
       });
 
-      // 字面火星：速度慢一点，更柔和
       const sparks: SparkOnText[] = [];
       for (let i = 0; i < 140; i++) {
         const p = points[Math.floor(Math.random() * points.length)];
@@ -689,7 +712,6 @@ export default function DownloadPage() {
         centerY,
       });
 
-      // 起爆点底部小闪光
       stateRef.current.flashes.push({
         x: centerX,
         y: height * 0.55,
@@ -699,7 +721,7 @@ export default function DownloadPage() {
         size: 130,
       });
 
-      stateRef.current.nextBgTime = performance.now() + 3200;
+      stateRef.current.nextBgTime = performance.now() + 2000;
     };
 
     stateRef.current.spawnText = spawnText;
@@ -830,12 +852,16 @@ export default function DownloadPage() {
 
       const textActive = stateRef.current.textFireworks.length > 0;
 
-      if (!textActive && now >= stateRef.current.nextBgTime) {
+      if (now >= stateRef.current.nextBgTime) {
         spawnBgFirework();
-        stateRef.current.nextBgTime =
-          now +
-          (stateRef.current.dense ? 320 : 900) +
-          Math.random() * (stateRef.current.dense ? 300 : 700);
+
+        if (textActive) {
+          stateRef.current.nextBgTime = now + 1800 + Math.random() * 800;
+        } else if (stateRef.current.dense) {
+          stateRef.current.nextBgTime = now + 520 + Math.random() * 380;
+        } else {
+          stateRef.current.nextBgTime = now + 780 + Math.random() * 520;
+        }
       }
 
       for (let i = stateRef.current.bgFireworks.length - 1; i >= 0; i--) {
@@ -879,647 +905,4 @@ export default function DownloadPage() {
               x: fw.targetX,
               y: fw.targetY,
               color: fw.color,
-              bornAt: now,
-              life: 0.4,
-              size: 60,
-            });
-          }
-        } else {
-          const age = (now - fw.explodedAt) / 1000;
-          if (age > 1.5) {
-            stateRef.current.bgFireworks.splice(i, 1);
-            continue;
-          }
-
-          if (!fw.innerDone && now >= fw.innerBurstAt) {
-            fw.innerDone = true;
-            const innerCount = 8;
-            for (let k = 0; k < innerCount; k++) {
-              const a = (Math.PI * 2 * k) / innerCount + Math.random() * 0.2;
-              const sp = 1.2 + Math.random() * 1.0;
-              fw.particles.push({
-                x: fw.targetX,
-                y: fw.targetY,
-                vx: Math.cos(a) * sp,
-                vy: Math.sin(a) * sp,
-                alpha: 1,
-                decay: 0.022 + Math.random() * 0.01,
-                color: fw.innerColor,
-                size: 1.5 + Math.random() * 0.6,
-                gravity: 0.025,
-                drag: 0.97,
-                trailLen: 2,
-                trail: [],
-              });
-            }
-          }
-
-          for (const p of fw.particles) {
-            if (p.alpha <= 0) continue;
-
-            p.vy += p.gravity;
-            p.vx *= p.drag;
-            p.vy *= p.drag;
-            p.x += p.vx;
-            p.y += p.vy;
-            p.alpha -= p.decay;
-            if (p.alpha <= 0) continue;
-
-            if (p.trailLen > 0) {
-              p.trail.push({ x: p.x, y: p.y });
-              if (p.trail.length > p.trailLen) p.trail.shift();
-            }
-
-            ctx.globalAlpha = Math.max(0, p.alpha);
-            ctx.fillStyle = p.color;
-
-            if (p.trailLen > 0 && p.trail.length > 1) {
-              ctx.strokeStyle = p.color;
-              ctx.lineWidth = p.size * 0.7;
-              ctx.beginPath();
-              ctx.moveTo(p.trail[0].x, p.trail[0].y);
-              for (let j = 1; j < p.trail.length; j++) {
-                ctx.lineTo(p.trail[j].x, p.trail[j].y);
-              }
-              ctx.stroke();
-            }
-
-            ctx.fillRect(p.x - p.size * 0.7, p.y - p.size * 0.7, p.size * 1.4, p.size * 1.4);
-          }
-        }
-      }
-
-      // 文字烟花
-      for (let i = stateRef.current.textFireworks.length - 1; i >= 0; i--) {
-        const tf = stateRef.current.textFireworks[i];
-        const age = (now - tf.bornAt) / 1000;
-
-        if (age > FADE_END) {
-          stateRef.current.textFireworks.splice(i, 1);
-          continue;
-        }
-
-        const crossT =
-          age < FLY_END
-            ? 0
-            : age < CROSS_END
-            ? (age - FLY_END) / (CROSS_END - FLY_END)
-            : 1;
-        const fadeOutT =
-          age > STABLE_END
-            ? Math.max(0, 1 - (age - STABLE_END) / (FADE_END - STABLE_END))
-            : 1;
-
-        // 飞行粒子：自下而上的抛物线 + 拖尾
-        const particleAlpha = 1 - crossT;
-        if (particleAlpha > 0.01) {
-          for (const p of tf.particles) {
-            if (p.delay > 0) {
-              p.delay -= dt;
-              continue;
-            }
-            p.elapsed += dt;
-            const t = Math.min(1, p.elapsed / p.duration);
-            const e = easeOutCubic(t);
-
-            const x =
-              (1 - e) * (1 - e) * p.sx +
-              2 * (1 - e) * e * p.cx +
-              e * e * p.tx;
-            const y =
-              (1 - e) * (1 - e) * p.sy +
-              2 * (1 - e) * e * p.cy +
-              e * e * p.ty;
-
-            p.trail.push({ x, y });
-            if (p.trail.length > p.trailLen) p.trail.shift();
-
-            ctx.globalAlpha = particleAlpha * 0.95;
-            ctx.strokeStyle = p.color;
-            ctx.fillStyle = p.color;
-            ctx.lineCap = 'round';
-            ctx.lineWidth = p.size * 0.75;
-
-            if (p.trail.length > 1) {
-              ctx.beginPath();
-              ctx.moveTo(p.trail[0].x, p.trail[0].y);
-              for (let j = 1; j < p.trail.length; j++) {
-                ctx.lineTo(p.trail[j].x, p.trail[j].y);
-              }
-              ctx.stroke();
-            }
-
-            ctx.fillRect(x - p.size, y - p.size, p.size * 2, p.size * 2);
-          }
-        }
-
-        // 文字图像：柔和渐显，低亮 + 慢呼吸
-        if (age > FLY_END) {
-          const images = getTextImages(tf.text, width, height, tf.centerX, tf.centerY);
-          if (images) {
-            // 软交叉：缓入缓出
-            const cross = age < CROSS_END
-              ? Math.pow((age - FLY_END) / (CROSS_END - FLY_END), 1.6)
-              : 1;
-            const breath = 0.42 + 0.12 * Math.sin((now - tf.bornAt) / 680);
-            const vis = Math.min(cross, fadeOutT);
-
-            ctx.globalAlpha = breath * vis;
-            ctx.drawImage(images.glow, 0, 0);
-
-            ctx.globalAlpha = 0.45 * vis;
-            ctx.drawImage(images.sharp, 0, 0);
-          }
-        }
-
-        // 字面火星：慢速游走 + 拖尾，柔和低亮
-        if (age > CROSS_END) {
-          const vis = Math.min(crossT, fadeOutT);
-          for (const s of tf.sparks) {
-            const wobbleX = Math.sin((now / 620) * s.speed + s.phase) * 6;
-            const wobbleY = Math.cos((now / 740) * s.speed + s.phase) * 4;
-
-            const x = s.baseX + wobbleX;
-            const y = s.baseY + wobbleY;
-
-            const tailX = x - wobbleX * 0.55;
-            const tailY = y - wobbleY * 0.55;
-
-            ctx.globalAlpha = vis * 0.55;
-            ctx.strokeStyle = s.color;
-            ctx.lineWidth = s.size * 0.7;
-            ctx.lineCap = 'round';
-            ctx.beginPath();
-            ctx.moveTo(tailX, tailY);
-            ctx.lineTo(x, y);
-            ctx.stroke();
-
-            ctx.fillStyle = s.color;
-            ctx.fillRect(x - s.size, y - s.size, s.size * 2, s.size * 2);
-          }
-        }
-
-        // 星尘
-        if (age > CROSS_END && age < STABLE_END) {
-          if (now - tf.lastAmbientAt > 320) {
-            tf.lastAmbientAt = now;
-            for (let k = 0; k < 2; k++) {
-              const p = tf.particles[Math.floor(Math.random() * tf.particles.length)];
-              tf.starDusts.push({
-                x: p.tx + (Math.random() - 0.5) * 8,
-                y: p.ty + (Math.random() - 0.5) * 8,
-                vx: (Math.random() - 0.5) * 12,
-                vy: -10 - Math.random() * 16,
-                size: 1.2 + Math.random() * 1.2,
-                bornAt: now,
-                life: 1.6 + Math.random() * 1.4,
-                color: Math.random() < 0.7
-                  ? '#FFE8A3'
-                  : PALETTE[Math.floor(Math.random() * PALETTE.length)],
-                swayPhase: Math.random() * Math.PI * 2,
-              });
-            }
-          }
-        }
-
-        for (let k = tf.starDusts.length - 1; k >= 0; k--) {
-          const sd = tf.starDusts[k];
-          const sdAge = (now - sd.bornAt) / 1000;
-          if (sdAge > sd.life) {
-            tf.starDusts.splice(k, 1);
-            continue;
-          }
-          const t = sdAge / sd.life;
-          const sway = Math.sin(sd.swayPhase + sdAge * 2.0) * 5;
-          const x = sd.x + sd.vx * sdAge + sway;
-          const y = sd.y + sd.vy * sdAge + sdAge * sdAge * 2.4;
-          const alpha = Math.sin(t * Math.PI);
-
-          ctx.globalAlpha = alpha * 0.65;
-          ctx.strokeStyle = sd.color;
-          ctx.lineWidth = sd.size * 0.7;
-          ctx.beginPath();
-          ctx.moveTo(x, y);
-          ctx.lineTo(x - sd.vx * 0.06, y - sd.vy * 0.06);
-          ctx.stroke();
-
-          ctx.fillStyle = sd.color;
-          ctx.fillRect(x - sd.size, y - sd.size, sd.size * 2, sd.size * 2);
-        }
-
-        // 淡出飘散
-        if (age > STABLE_END) {
-          if (!tf.fadeInit) {
-            tf.fadeInit = true;
-            const sampleCount = Math.min(200, tf.particles.length);
-            for (let k = 0; k < sampleCount; k++) {
-              const p = tf.particles[Math.floor(Math.random() * tf.particles.length)];
-              tf.fadeParticles.push({
-                x: p.tx,
-                y: p.ty,
-                vx: (Math.random() - 0.5) * 26,
-                vy: -6 - Math.random() * 20,
-                size: 1.2 + Math.random() * 1.2,
-                color: Math.random() < 0.7
-                  ? '#FFE8A3'
-                  : PALETTE[Math.floor(Math.random() * PALETTE.length)],
-                trail: [],
-              });
-            }
-          }
-
-          const fadeT = (age - STABLE_END) / (FADE_END - STABLE_END);
-          const drag = Math.pow(0.958, dt * 60);
-
-          for (const fp of tf.fadeParticles) {
-            fp.vx *= drag;
-            fp.vy = fp.vy * drag + 14 * dt;
-            fp.x += fp.vx * dt * 2.1;
-            fp.y += fp.vy * dt * 2.1;
-
-            fp.trail.push({ x: fp.x, y: fp.y });
-            if (fp.trail.length > 4) fp.trail.shift();
-
-            const alpha = Math.max(0, (1 - fadeT) * 0.85);
-
-            ctx.globalAlpha = alpha;
-            ctx.strokeStyle = fp.color;
-            ctx.fillStyle = fp.color;
-            ctx.lineWidth = fp.size * 0.75;
-            ctx.lineCap = 'round';
-
-            if (fp.trail.length > 1) {
-              ctx.beginPath();
-              ctx.moveTo(fp.trail[0].x, fp.trail[0].y);
-              for (let j = 1; j < fp.trail.length; j++) {
-                ctx.lineTo(fp.trail[j].x, fp.trail[j].y);
-              }
-              ctx.stroke();
-            }
-
-            ctx.fillRect(fp.x - fp.size, fp.y - fp.size, fp.size * 2, fp.size * 2);
-          }
-        }
-      }
-
-      for (let i = stateRef.current.bursts.length - 1; i >= 0; i--) {
-        const p = stateRef.current.bursts[i];
-        p.vy += p.gravity;
-        p.vx *= p.drag;
-        p.vy *= p.drag;
-        p.x += p.vx;
-        p.y += p.vy;
-        p.alpha -= p.decay;
-
-        if (p.alpha <= 0 || p.y > height + 40) {
-          stateRef.current.bursts.splice(i, 1);
-          continue;
-        }
-
-        if (p.trailLen > 0) {
-          p.trail.push({ x: p.x, y: p.y });
-          if (p.trail.length > p.trailLen) p.trail.shift();
-        }
-
-        ctx.globalAlpha = Math.max(0, p.alpha);
-        ctx.fillStyle = p.color;
-
-        if (p.trailLen > 0 && p.trail.length > 1) {
-          ctx.strokeStyle = p.color;
-          ctx.lineWidth = p.size * 0.75;
-          ctx.beginPath();
-          ctx.moveTo(p.trail[0].x, p.trail[0].y);
-          for (let j = 1; j < p.trail.length; j++) {
-            ctx.lineTo(p.trail[j].x, p.trail[j].y);
-          }
-          ctx.stroke();
-        }
-
-        ctx.fillRect(p.x - p.size * 0.7, p.y - p.size * 0.7, p.size * 1.4, p.size * 1.4);
-      }
-
-      for (let i = stateRef.current.mars.length - 1; i >= 0; i--) {
-        const m = stateRef.current.mars[i];
-
-        if (m.delay > 0) {
-          m.delay -= dt;
-          continue;
-        }
-
-        m.elapsed += dt;
-        const t = Math.min(1, m.elapsed / m.duration);
-        const e = easeOutCubic(t);
-
-        const x =
-          (1 - e) * (1 - e) * m.sx +
-          2 * (1 - e) * e * m.cx +
-          e * e * m.tx;
-        const y =
-          (1 - e) * (1 - e) * m.sy +
-          2 * (1 - e) * e * m.cy +
-          e * e * m.ty;
-
-        m.trail.push({ x, y });
-        if (m.trail.length > 10) m.trail.shift();
-
-        ctx.globalAlpha = 1;
-        ctx.strokeStyle = m.color;
-        ctx.fillStyle = m.color;
-        ctx.lineWidth = m.size;
-        ctx.lineCap = 'round';
-
-        if (m.trail.length > 1) {
-          ctx.beginPath();
-          ctx.moveTo(m.trail[0].x, m.trail[0].y);
-          for (let j = 1; j < m.trail.length; j++) {
-            ctx.lineTo(m.trail[j].x, m.trail[j].y);
-          }
-          ctx.stroke();
-        }
-
-        ctx.beginPath();
-        ctx.arc(x, y, m.size, 0, Math.PI * 2);
-        ctx.fill();
-
-        if (t >= 1) {
-          stateRef.current.flashes.push({
-            x: m.tx,
-            y: m.ty,
-            color: m.color,
-            bornAt: now,
-            life: m.isMain ? 0.9 : 0.6,
-            size: m.isMain ? 30 : 20,
-          });
-
-          if (m.isMain && m.targetEl) {
-            const block = stateRef.current.blocks[m.blockIndex];
-            if (block && !block.mainLanded) {
-              block.mainLanded = true;
-              triggerFlyIn(m.targetEl, m.tx, m.ty);
-            }
-          }
-
-          stateRef.current.mars.splice(i, 1);
-        }
-      }
-
-      for (let i = stateRef.current.flashes.length - 1; i >= 0; i--) {
-        const f = stateRef.current.flashes[i];
-        const age = (now - f.bornAt) / 1000;
-        if (age > f.life) {
-          stateRef.current.flashes.splice(i, 1);
-          continue;
-        }
-
-        const p = age / f.life;
-        const r = f.size * (0.2 + p * 0.9);
-        const alpha = 1 - p;
-
-        ctx.globalAlpha = alpha * 0.26;
-        ctx.fillStyle = f.color;
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, r, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.globalAlpha = alpha * 0.75;
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, r * 0.35, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      ctx.globalAlpha = 1;
-      ctx.globalCompositeOperation = 'source-over';
-      raf = requestAnimationFrame(loop);
-    };
-
-    raf = requestAnimationFrame(loop);
-
-    return () => {
-      stopped = true;
-      cancelAnimationFrame(raf);
-      window.removeEventListener('resize', resize);
-      window.removeEventListener('pointerdown', handlePointerDown);
-    };
-  }, []);
-
-  const latest = apps[0];
-  const pad = (n: number) => String(n).padStart(2, '0');
-
-  return (
-    <>
-      <style>{`
-        .ny-root {
-          position: relative; min-height: 100vh; overflow-x: hidden;
-          background:
-            radial-gradient(circle at 20% 10%, rgba(55, 95, 220, .38), transparent 45%),
-            radial-gradient(circle at 80% 20%, rgba(170, 80, 255, .32), transparent 45%),
-            linear-gradient(180deg, #050716 0%, #0a1030 45%, #150b2e 100%);
-          touch-action: manipulation;
-        }
-        .ny-canvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
-        .ny-stars {
-          position: fixed; inset: 0; z-index: 1; pointer-events: none;
-          background-image:
-            radial-gradient(1.5px 1.5px at 12% 18%, rgba(255,255,255,.85) 50%, transparent 51%),
-            radial-gradient(1.2px 1.2px at 28% 42%, rgba(255,240,200,.75) 50%, transparent 51%),
-            radial-gradient(1.6px 1.6px at 46% 14%, rgba(190,220,255,.8) 50%, transparent 51%),
-            radial-gradient(1.2px 1.2px at 64% 32%, rgba(255,255,255,.7) 50%, transparent 51%),
-            radial-gradient(1.4px 1.4px at 78% 20%, rgba(255,215,150,.75) 50%, transparent 51%),
-            radial-gradient(1.3px 1.3px at 88% 48%, rgba(190,220,255,.7) 50%, transparent 51%);
-          opacity: .8;
-        }
-        .ny-aurora {
-          position: fixed; border-radius: 50%; filter: blur(95px);
-          opacity: .42; pointer-events: none; z-index: 0;
-          animation: nyAurora 16s ease-in-out infinite alternate;
-        }
-        .ny-aurora-1 { width: 46vw; height: 46vw; left: -12vw; top: -10vw;
-          background: radial-gradient(circle, rgba(90,130,255,.75), rgba(150,100,255,.18) 55%, transparent 72%); }
-        .ny-aurora-2 { width: 42vw; height: 42vw; right: -10vw; top: 14vh;
-          background: radial-gradient(circle, rgba(255,90,140,.55), rgba(124,196,255,.16) 55%, transparent 72%); animation-delay: -5s; }
-        @keyframes nyAurora {
-          0% { transform: translate3d(0,0,0) scale(1); }
-          50% { transform: translate3d(4vw,-3vh,0) scale(1.12); }
-          100% { transform: translate3d(-3vw,4vh,0) scale(.96); }
-        }
-        .ny-content {
-          position: relative; z-index: 5;
-          max-width: 1000px; margin: 0 auto; padding: 26px 20px 90px;
-        }
-        [data-fw] {
-          opacity: 0;
-          pointer-events: none;
-        }
-        .ny-hint {
-          position: fixed; inset: 0; z-index: 4;
-          display: flex; align-items: center; justify-content: center;
-          flex-direction: column; gap: 14px; pointer-events: none;
-          transition: opacity 0.5s ease;
-        }
-        .ny-title {
-          font-size: clamp(2rem, 6.4vw, 4rem); line-height: 1.15; margin-top: 18px;
-          background: linear-gradient(100deg, #FFE8A3, #FFB7C5, #7CC4FF, #FFD700);
-          background-size: 300% 100%;
-          -webkit-background-clip: text; background-clip: text; color: transparent;
-          animation: nyTitle 6s linear infinite;
-        }
-        @keyframes nyTitle { 0% { background-position: 0% 50%; } 100% { background-position: 300% 50%; } }
-        .ny-card {
-          position: relative; padding: 30px; border-radius: 28px;
-          background: linear-gradient(145deg, rgba(255,255,255,.10), rgba(255,255,255,.04));
-          border: 1px solid rgba(255,225,150,.30);
-          box-shadow: 0 12px 50px rgba(0,0,0,.35), inset 0 1px 1px rgba(255,255,255,.5);
-          backdrop-filter: blur(20px); overflow: hidden;
-        }
-        .ny-gold-btn {
-          display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-          padding: 14px 32px; border-radius: 999px; border: 1px solid rgba(255,230,160,.7);
-          background: linear-gradient(120deg, #FFD86B, #FF8A8A, #FFB7C5, #FFD86B);
-          background-size: 260% 100%; color: #241634; font-weight: 800;
-          box-shadow: 0 8px 28px rgba(255,170,90,.38), inset 0 1px 1px rgba(255,255,255,.8);
-          animation: nyBtn 3.5s linear infinite;
-        }
-        @keyframes nyBtn { 0% { background-position: 0% 50%; } 100% { background-position: 260% 50%; } }
-        .ny-banner {
-          position: fixed; top: 24px; left: 50%;
-          transform: translateX(-50%);
-          z-index: 999;
-          padding: 10px 20px;
-          border-radius: 999px;
-          background: rgba(20, 14, 45, 0.88);
-          border: 1px solid rgba(255, 220, 140, 0.5);
-          color: #FFE8A3;
-          font-weight: 700;
-          font-size: 0.95rem;
-          backdrop-filter: blur(10px);
-          box-shadow: 0 8px 30px rgba(255, 200, 90, 0.25);
-          animation: bannerSlide 0.5s ease;
-        }
-        @keyframes bannerSlide {
-          from { opacity: 0; transform: translate(-50%, -20px); }
-          to { opacity: 1; transform: translate(-50%, 0); }
-        }
-        .ny-preview-btn {
-          position: fixed; right: 16px; bottom: 16px;
-          z-index: 1000;
-          padding: 8px 16px;
-          border-radius: 999px;
-          background: rgba(20, 14, 45, 0.7);
-          border: 1px solid rgba(255, 220, 140, 0.4);
-          color: #FFE8A3;
-          font-size: 0.85rem;
-          cursor: pointer;
-          backdrop-filter: blur(10px);
-        }
-        @media (max-width: 640px) {
-          .ny-content { padding: 18px 14px 90px; }
-          .ny-card { padding: 20px; }
-        }
-      `}</style>
-
-      <div className="ny-root">
-        <div className="ny-aurora ny-aurora-1" />
-        <div className="ny-aurora ny-aurora-2" />
-        <div className="ny-stars" />
-        <canvas ref={canvasRef} className="ny-canvas" aria-hidden="true" />
-
-        {eggBanner && <div className="ny-banner">{eggBanner}</div>}
-
-        <div className="ny-hint" style={{ opacity: clicked ? 0 : 1 }}>
-          <div style={{ fontSize: '1.4rem', color: '#FFE8A3', fontWeight: 800, textAlign: 'center', padding: '0 20px' }}>
-            🎆 点击屏幕任意位置
-          </div>
-          <div style={{ opacity: 0.82, color: '#DCE5FF', textAlign: 'center', padding: '0 20px' }}>
-            烟花在点击处炸开，火星四散，内容从落点长出并归位
-          </div>
-        </div>
-
-        <div ref={contentRef} className="ny-content">
-          <div data-fw style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-            <div style={{ fontWeight: 800, letterSpacing: 1, color: '#EAF2FF' }}>
-              {isNewYearDay ? '🎊 Glass Hub · 元旦快乐' : '✨ Glass Hub · 跨年夜'}
-            </div>
-            <div style={{ display: 'flex', gap: 10 }}>
-              <Link href="/" className="glass" style={{ padding: '8px 16px', borderRadius: 999, color: '#E8ECFF' }}>🏠 首页</Link>
-              <Link href="/admin" className="glass" style={{ padding: '8px 16px', borderRadius: 999, color: '#E8ECFF' }}>🛠️ 后台</Link>
-            </div>
-          </div>
-
-          <div data-fw style={{ textAlign: 'center', padding: '40px 0 20px' }}>
-            <div className="glass" style={{ display: 'inline-block', padding: '8px 18px', borderRadius: 999, color: '#FFE8A3' }}>
-              {isNewYearDay ? '🎊 元旦快乐 · 新年新起点' : '🎆 公历跨年倒计时'}
-            </div>
-            <h1 className="ny-title">
-              {celebrating ? '🎊 新年快乐 · Happy New Year' : '软件下载 · 跨年夜'}
-            </h1>
-            <p style={{ opacity: 0.84, color: '#D9E3FF', marginTop: 10 }}>
-              {isNewYearDay
-                ? '新的一年，新的资源，新的开始'
-                : '烟花盛放的瞬间，下载按钮飞回原位'}
-            </p>
-          </div>
-
-          <div data-fw style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(64px, 1fr))', gap: 10, maxWidth: 560, margin: '0 auto' }}>
-            {[
-              ['DAYS 天', countdown.days],
-              ['HOURS 时', countdown.hours],
-              ['MINS 分', countdown.minutes],
-              ['SECS 秒', countdown.seconds],
-            ].map(([label, val]) => (
-              <div key={label as string} className="glass" style={{ padding: '14px 6px', borderRadius: 18 }}>
-                <div style={{ fontSize: '1.7rem', fontWeight: 800, color: '#FFE8A3', fontVariantNumeric: 'tabular-nums' }}>
-                  {pad(Number(val))}
-                </div>
-                <div style={{ fontSize: '.7rem', opacity: 0.7, marginTop: 4, letterSpacing: 1 }}>
-                  {label}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div data-fw className="ny-card" style={{ marginTop: 24, textAlign: 'center' }}>
-            {latest ? (
-              <>
-                <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                  <h2 style={{ fontSize: '1.5rem', margin: 0, color: '#F3F6FF' }}>📱 {latest.name}</h2>
-                  <span className="glass" style={{ padding: '4px 12px', borderRadius: 999, color: '#7CC4FF', fontSize: '.84rem' }}>
-                    {latest.version}
-                  </span>
-                </div>
-                <p style={{ marginTop: 12, color: '#DCE5FF', opacity: 0.86 }}>
-                  {latest.description || 'Glass Hub 安卓客户端'}
-                </p>
-                <div style={{ marginTop: 22, display: 'inline-flex', gap: 12, flexWrap: 'wrap', justifyContent: 'center' }}>
-                  <a href={latest.download_url} className="ny-gold-btn">⬇️ 立即下载 APK</a>
-                </div>
-                {latest.changelog && (
-                  <div style={{ marginTop: 20, padding: 16, borderRadius: 16, background: 'rgba(255,255,255,.06)', border: '1px solid rgba(255,255,255,.12)', whiteSpace: 'pre-wrap', color: '#E6ECFF', textAlign: 'left' }}>
-                    <strong style={{ color: '#FFE8A3' }}>🎉 更新日志</strong>
-                    {'\n'}{latest.changelog}
-                  </div>
-                )}
-              </>
-            ) : (
-              <>
-                <h2 style={{ color: '#F3F6FF' }}>📱 客户端即将发布</h2>
-                <p style={{ marginTop: 10, color: '#DCE5FF', opacity: 0.85 }}>
-                  后台发布版本后这里会出现下载按钮
-                </p>
-              </>
-            )}
-          </div>
-        </div>
-
-        <button
-          className="ny-preview-btn"
-          onClick={() => {
-            setClicked(true);
-            triggerNewYearEgg();
-          }}
-        >
-          🎊 预览跨年彩蛋
-        </button>
-      </div>
-    </>
-  );
-}
+              bornAt
