@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 
 const PAL = ['#FFD700','#FF3B5C','#FF7AB8','#4FD8FF','#B77CFF','#FFF08A','#FF9F43','#5CFFB8'];
-const BLESS = ['新年快乐','万事如意','心想事成','大吉大利','阖家幸福'];
+const BLESS = ['新年快乐','万事如意','心想事成','多喜乐，长安宁','保持热爱，奔赴山海'];
 const LUCKY = [
   '🧧 新年第一签：资源满满，下载不卡',
   '🎉 新年第一签：文章篇篇爆，文件秒秒传',
