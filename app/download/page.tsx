@@ -230,7 +230,8 @@ function textImages(text, w, h, cx, cy, cd, dpr = 1) {
   const hit = tic.get(k); if (hit) return hit;
 
   const mw = cd ? Math.min(w*0.42,460) : Math.min(w*0.68,720);
-  const fs = cd ? Math.min(mw,360) : Math.min(mw/Math.max(1,text.length),122);
+  const vlen = Array.from(text).length || 1;
+  const fs = cd ? Math.min(mw, 360) : Math.max(24, Math.min(mw / vlen, 122));
   const f = `900 ${fs}px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif`;
 
   const cw = Math.max(1, Math.round(w * dpr));
@@ -273,7 +274,8 @@ function textPoints(text, w, h, cx, cy, cd) {
   const hit = tpc.get(k); if (hit) return hit;
 
   const mw = cd ? Math.min(w*0.42,460) : Math.min(w*0.68,720);
-  const fs = cd ? Math.min(mw,360) : Math.min(mw/Math.max(1,text.length),122);
+  const vlen = Array.from(text).length || 1;
+  const fs = cd ? Math.min(mw, 360) : Math.max(24, Math.min(mw / vlen, 122));
 
   const maxSide = 800;
   const scale = Math.min(1, maxSide / Math.max(w, h));
