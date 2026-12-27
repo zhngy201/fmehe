@@ -1511,7 +1511,6 @@ export default function DownloadPage() {
         >
           {soundOn ? '🔊 音效开' : '🔇 音效关'}
         </button>
-      </div>
     </>
   );
 }
