@@ -32,8 +32,22 @@ let boomCount = 0;
 const buffers = { boom: [], rise: [], tick: [], bell: [] };
 let soundsLoaded = false;
 let loadingSounds = false;
-// 修复 #19：噪声 buffer 缓存，避免每次回退音效都重新生成
 let noiseBufCache = null;
+
+// ==================== 新增：AudioContext 清理函数 ====================
+function cleanupAudio() {
+  if (ac) {
+    ac.close().catch(() => {});
+    ac = null;
+  }
+  soundsLoaded = false;
+  loadingSounds = false;
+  noiseBufCache = null;
+  buffers.boom = [];
+  buffers.rise = [];
+  buffers.tick = [];
+  buffers.bell = [];
+}
 
 function audio() {
   if (typeof window === 'undefined') return null;
@@ -70,7 +84,6 @@ async function loadSounds() {
       } catch {}
     }
   }
-  // 修复 #18：任意音效加载成功即视为已加载，避免 boom 失败导致重复 fetch
   soundsLoaded = Object.values(buffers).some(a => a.length > 0);
   loadingSounds = false;
 }
@@ -101,7 +114,6 @@ function playBuf(name, opts = {}) {
   return true;
 }
 
-// 修复 #19：缓存噪声 buffer
 function getNoiseBuf(c) {
   if (noiseBufCache && noiseBufCache.sampleRate === c.sampleRate) return noiseBufCache;
   const len = Math.floor(c.sampleRate * 0.8);
@@ -213,7 +225,6 @@ function sBoom(pan = 0) {
   setTimeout(() => { boomCount = Math.max(0, boomCount - 1); }, 900);
 }
 
-// 修复 #7：textImages 按 dpr 放大 canvas，避免 Retina 模糊
 function textImages(text, w, h, cx, cy, cd, dpr = 1) {
   const k = textCacheKey(text, w, h, cx, cy, cd);
   const hit = tic.get(k); if (hit) return hit;
@@ -257,7 +268,6 @@ function textImages(text, w, h, cx, cy, cd, dpr = 1) {
   return r;
 }
 
-// 修复 #6：textPoints 缩小采样 canvas，避免 4K 屏全屏 getImageData 卡顿
 function textPoints(text, w, h, cx, cy, cd) {
   const k = textCacheKey(text, w, h, cx, cy, cd);
   const hit = tpc.get(k); if (hit) return hit;
@@ -333,7 +343,6 @@ export default function DownloadPage() {
     ? now0.getFullYear()
     : now0.getFullYear() + 1;
 
-  // 修复 #12：fetch 支持取消
   useEffect(() => {
     loadSounds();
     const ctl = new AbortController();
@@ -346,7 +355,6 @@ export default function DownloadPage() {
 
   useEffect(() => { soundRef.current = soundOn; }, [soundOn]);
 
-  // 修复 #8：banner 的 setTimeout 清理
   useEffect(() => {
     const n = new Date();
     const j = n.getMonth()===0 && n.getDate()===1;
@@ -370,12 +378,27 @@ export default function DownloadPage() {
     return () => { if (bannerTimer) clearTimeout(bannerTimer); };
   }, []);
 
+  // ==================== 修复：AudioContext 泄漏 ====================
   useEffect(() => () => {
     previewTimers.current.forEach(t => clearTimeout(t));
     midnightTimers.current.forEach(t => clearTimeout(t));
+    cleanupAudio();  // 新增：关闭 AudioContext
   }, []);
 
+  // ==================== 修复：enterMidnight 添加可见性监听 ====================
   const enterMidnight = (txt) => {
+    // 新增：如果页面隐藏，延迟到可见时补放烟花
+    if (document.hidden) {
+      const onVisible = () => {
+        if (!document.hidden) {
+          document.removeEventListener('visibilitychange', onVisible);
+          S.current.spawnMidnight?.();
+          S.current.triggerEntry?.(window.innerWidth/2, window.innerHeight*0.42, true);
+        }
+      };
+      document.addEventListener('visibilitychange', onVisible);
+    }
+
     previewRef.current = false;
     setPreviewNum(null);
     previewTimers.current.forEach(t => clearTimeout(t));
@@ -384,7 +407,6 @@ export default function DownloadPage() {
     setCelebrating(true);
     setEgg(true);
     setClicked(true);
-    // 修复 #2：跨年后同步 isJan1，保证徽章/标题文案正确
     setIsJan1(true);
     lastSecRef.current = -1;
     const mobile = typeof window !== 'undefined' && window.innerWidth < 640;
@@ -394,7 +416,6 @@ export default function DownloadPage() {
     S.current.triggerEntry?.(window.innerWidth/2, window.innerHeight*0.42, true);
 
     setBanner(txt || `🎊 ${newYearNum} 新年快乐！`);
-    // 修复 #8：banner timeout 纳入 midnightTimers 统一清理
     const bt = setTimeout(() => setBanner(''), 10000);
     midnightTimers.current.push(bt);
 
@@ -409,7 +430,7 @@ export default function DownloadPage() {
     S.current.spawnMidnight?.();
   };
 
-  // 修复 #5：lastSecRef 只在 spawnCount 可用时推进，避免首次挂载丢失数字
+  // ==================== 修复：倒计时卡死 + 继续渲染 ====================
   useEffect(() => {
     const getTarget = () => new Date(new Date().getFullYear()+1, 0, 1, 0, 0, 0);
     let target = getTarget();
@@ -417,15 +438,18 @@ export default function DownloadPage() {
 
     const tick = () => {
       const diff = target.getTime() - Date.now();
+      
+      // 修复：跨年触发后重置 target，不 return，继续更新显示
       if (diff <= 0) {
         if (!triggeredRef.current) {
           triggeredRef.current = true;
           enterMidnight(`🎊 ${newYearNum} 新年快乐！`);
         }
         target = getTarget();
-        return;
+        // 移除 return，让下面的 setCd 继续执行
       }
-      const s = Math.floor(diff/1000);
+      
+      const s = Math.max(0, Math.floor((target.getTime() - Date.now())/1000));
       if (s !== lastR) {
         lastR = s;
         setCd({
@@ -435,14 +459,19 @@ export default function DownloadPage() {
           s: s%60,
         });
       }
-      if (diff <= 10000 && diff > 0 && !previewRef.current) {
-        const sec = Math.ceil(diff/1000);
-        if (sec >= 1 && sec <= 10 && sec !== lastSecRef.current && S.current.spawnCount) {
-          lastSecRef.current = sec;
-          S.current.dense = true;
-          S.current.bgLimit = Math.max(S.current.bgLimit, 6);
-          S.current.spawnCount(String(sec));
-          if (soundRef.current) sTick();
+      
+      // 最后10秒倒数逻辑
+      if (!triggeredRef.current && !previewRef.current) {
+        const diff2 = target.getTime() - Date.now();
+        if (diff2 <= 10000 && diff2 > 0) {
+          const sec = Math.ceil(diff2/1000);
+          if (sec >= 1 && sec <= 10 && sec !== lastSecRef.current && S.current.spawnCount) {
+            lastSecRef.current = sec;
+            S.current.dense = true;
+            S.current.bgLimit = Math.max(S.current.bgLimit, 6);
+            S.current.spawnCount(String(sec));
+            if (soundRef.current) sTick();
+          }
         }
       }
     };
@@ -527,7 +556,7 @@ export default function DownloadPage() {
     let W = window.innerWidth;
     let H = window.innerHeight;
 
-    // 修复 #13：resize 时清空坐标相关粒子，避免旋转屏幕错位
+    // 修复：resize 不清空粒子，避免地址栏伸缩清空烟花
     const resize = () => {
       W = window.innerWidth;
       H = window.innerHeight;
@@ -538,13 +567,7 @@ export default function DownloadPage() {
       ctx.setTransform(dpr,0,0,dpr,0,0);
       tpc.clear();
       tic.clear();
-      S.current.textFw.length = 0;
-      S.current.bgFw.length = 0;
-      S.current.bursts.length = 0;
-      S.current.mars.length = 0;
-      S.current.ripples.length = 0;
-      S.current.flashes.length = 0;
-      S.current.confetti.length = 0;
+      // 移除所有 S.current.xxx.length = 0，保留粒子
     };
     resize();
     window.addEventListener('resize', resize);
@@ -896,13 +919,10 @@ export default function DownloadPage() {
     S.current.triggerEntry = triggerEntry;
     S.current.ready = true;
 
-    // 修复 #1：如果 startedRef 已为 true（元旦当天/其他地方设置过），补一次强制入场
-    // 否则 [data-fw] 元素会保持 opacity:0，导致整页内容不可见
     if (startedRef.current) {
       triggerEntry(W / 2, H * 0.42, true);
     }
 
-    // 修复 #4：排除交互元素，避免按钮点击触发双入场
     const onDown = (e) => {
       const target = e.target;
       if (target && target.closest && target.closest('button, a')) return;
@@ -927,13 +947,12 @@ export default function DownloadPage() {
     let stop = false;
     let last = performance.now();
 
+    // ==================== 修复：页面隐藏时继续渲染 ====================
     const loop = (now) => {
       if (stop) return;
-      if (document.hidden) {
-        last = now;
-        raf = requestAnimationFrame(loop);
-        return;
-      }
+      
+      // 移除 document.hidden 判断，让渲染继续（浏览器自动节流 rAF 到 1fps）
+      
       const dt = Math.min(0.05, (now-last)/1000);
       last = now;
 
@@ -1096,7 +1115,6 @@ export default function DownloadPage() {
         }
 
         if (age > flyEnd) {
-          // 修复 #7：传入 dpr，文字层按 dpr 光栅化
           const imgs = textImages(tf.text, W, H, tf.cx, tf.cy, isCd, dpr);
           if (imgs) {
             const cross = age < crossEnd ? Math.pow((age-flyEnd)/(crossEnd-flyEnd), 1.6) : 1;
@@ -1104,7 +1122,6 @@ export default function DownloadPage() {
             const vis = Math.min(cross, fadeOutT);
 
             ctx.globalAlpha = breath*vis;
-            // 修复 #7：指定目标尺寸为 CSS 像素，1:1 映射到 dpr 放大后的设备像素
             ctx.drawImage(imgs.glow, 0, 0, W, H);
 
             ctx.globalAlpha = (isCd?0.9:0.45)*vis;
@@ -1394,6 +1411,9 @@ export default function DownloadPage() {
         <canvas ref={canvasRef} className="ny-canvas" aria-hidden="true" />
         {banner && <div className="ny-banner">{banner}</div>}
 
+        <div className="ny-hint" style={{ opacity: clicked ? 0 : 1 }}>
+          <div style={{ fontSize:'1.4rem',color:'#FFE8A3',fontWeight:800,textAlign:'center',padding:'0 20px' }}>
+            🎆 点击屏幕任意
         <div className="ny-hint" style={{ opacity: clicked ? 0 : 1 }}>
           <div style={{ fontSize:'1.4rem',color:'#FFE8A3',fontWeight:800,textAlign:'center',padding:'0 20px' }}>
             🎆 点击屏幕任意位置
