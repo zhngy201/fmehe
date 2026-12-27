@@ -1410,11 +1410,7 @@ export default function DownloadPage() {
         <div className="ny-stars" />
         <canvas ref={canvasRef} className="ny-canvas" aria-hidden="true" />
         {banner && <div className="ny-banner">{banner}</div>}
-
-        <div className="ny-hint" style={{ opacity: clicked ? 0 : 1 }}>
-          <div style={{ fontSize:'1.4rem',color:'#FFE8A3',fontWeight:800,textAlign:'center',padding:'0 20px' }}>
-            🎆 点击屏幕任意
-        <div className="ny-hint" style={{ opacity: clicked ? 0 : 1 }}>
+                <div className="ny-hint" style={{ opacity: clicked ? 0 : 1 }}>
           <div style={{ fontSize:'1.4rem',color:'#FFE8A3',fontWeight:800,textAlign:'center',padding:'0 20px' }}>
             🎆 点击屏幕任意位置
           </div>
