@@ -40,9 +40,7 @@ const buffers = { boom: [], rise: [], tick: [], bell: [] };
 let soundsLoaded = false;
 let loadingSounds = false;
 let noiseBufCache = null;
-// 修复：字体就绪标志。首屏 CJK 网络字体未加载完时，fillText 画出的是空/回退字形，
-// 采样会得到空数组；若此时把空结果写入缓存，之后字体加载好了也永远命中坏缓存，
-// 祝福语文字层就再也出不来 —— 这正是"改了兜底、祝福烟花还是没有"的真凶。
+// ========== 新增：中文字体是否已就绪（决定祝福文字能否被采样/绘制） ==========
 let fontsReady = false;
 // ========== 修复：追踪 active 音频源，避免 cleanup 时异常 ==========
 let activeSources = new Set();
@@ -302,7 +300,7 @@ function textImages(text, w, h, cx, cy, cd, dpr = 1) {
   gc.fillText(text,cx,cy); gc.fillText(text,cx,cy);
 
   const r = { sharp: sh, glow: gl };
-  // 修复：字体未就绪时不缓存文字图，避免空白字形被永久缓存。
+  // 新增：字体未就绪时画出的是空白字形，绝不能写进缓存（否则被永久缓存，祝福永远不显示）
   if (fontsReady) cacheSet(tic, k, r);
   return r;
 }
@@ -354,11 +352,8 @@ function textPoints(text, w, h, cx, cy, cd) {
     console.warn('[textPoints] 采样为 0:', text, 'fs:', fs, 'canvas:', sw, 'x', sh2);
   }
   
-  // 修复：字体未就绪或采样为空时不写缓存，让字体就绪后可重新采样，
-  // 避免首屏的空字形采样被永久缓存。
-  if (fontsReady && pts.length > 0) {
-    cacheSet(tpc, k, pts);
-  }
+  // 新增：空采样结果不入缓存，字体就绪后可重新采样
+  if (fontsReady && pts.length > 0) cacheSet(tpc, k, pts);
   return pts;
 }
 
@@ -374,6 +369,7 @@ export default function DownloadPage() {
   const [soundOn, setSoundOn] = useState(true);
 
   const canvasRef = useRef(null);
+  const rootRef = useRef(null);
   const contentRef = useRef(null);
   const startedRef = useRef(false);
   const triggeredRef = useRef(false);
@@ -386,6 +382,8 @@ export default function DownloadPage() {
   const bannerTimerRef = useRef(null);
   // ========== 修复：存储 flyIn 的 timer，卸载时清理 ==========
   const flyInTimers = useRef([]);
+  // 新增：内容是否已强制显形（避免重复触发）
+  const revealedRef = useRef(false);
 
   const S = useRef({
     bursts: [], mars: [], flashes: [], ripples: [], confetti: [],
@@ -401,20 +399,6 @@ export default function DownloadPage() {
     : now0.getFullYear() + 1;
 
     useEffect(() => {
-    // 修复：预热中文字体，就绪后置 fontsReady 并清掉此前的空采样缓存。
-    if (typeof document !== 'undefined' && document.fonts && document.fonts.load) {
-      Promise.all([
-        document.fonts.load('900 100px "PingFang SC"'),
-        document.fonts.load('900 100px "Microsoft YaHei"'),
-        document.fonts.load('900 100px "Noto Sans SC"'),
-      ]).then(() => {
-        fontsReady = true;
-        tpc.clear();
-        tic.clear();
-      }).catch(() => { fontsReady = true; });
-    } else {
-      fontsReady = true;
-    }
     // 手机端：延迟 3 秒加载声音，避免页面加载时被 iOS Safari 拦截
     const timer = setTimeout(() => {
       if (document.visibilityState === 'visible') {
@@ -431,6 +415,53 @@ export default function DownloadPage() {
       clearTimeout(timer);
       ctl.abort();
     };
+  }, []);
+
+  // ========== 新增：兜底看门狗——即使 Canvas 的 useEffect 完全没跑起来，内容也必须显形 ==========
+  useEffect(() => {
+    let ticks = 0;
+    const id = setInterval(() => {
+      ticks++;
+      const root = document.querySelector('.ny-root');
+      if (!root) return;
+      const hidden = Array.from(root.querySelectorAll('[data-fw]')).filter(el => getComputedStyle(el).opacity === '0');
+      if (!hidden.length) { clearInterval(id); return; }
+      if (ticks >= 11) {
+        root.setAttribute('data-reveal', '1');
+        hidden.forEach((el, i) => {
+          el.style.transition = 'opacity .8s ease ' + (i * 0.05).toFixed(2) + 's';
+          el.style.opacity = '1';
+          el.style.transform = 'none';
+          el.style.pointerEvents = 'auto';
+        });
+        console.warn('[烟花] 兜底显形已生效（Canvas 链路未走通）:', hidden.length, '个元素');
+        clearInterval(id);
+      }
+    }, 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  // ========== 新增：预热中文字体，就绪后清掉此前的空采样缓存 ==========
+  useEffect(() => {
+    let alive = true;
+    const done = () => {
+      if (!alive || fontsReady) return;
+      fontsReady = true;
+      tpc.clear();
+      tic.clear();
+      console.log('[烟花] 中文字体就绪，已清空旧的空白采样缓存');
+    };
+    if (typeof document !== 'undefined' && document.fonts && document.fonts.load) {
+      Promise.all([
+        document.fonts.load('900 100px "PingFang SC"'),
+        document.fonts.load('900 100px "Microsoft YaHei"'),
+        document.fonts.load('900 100px "Noto Sans SC"'),
+      ]).then(done).catch(done);
+      setTimeout(done, 4000);
+    } else {
+      done();
+    }
+    return () => { alive = false; };
   }, []);
 
   useEffect(() => { soundRef.current = soundOn; }, [soundOn]);
@@ -672,8 +703,28 @@ export default function DownloadPage() {
         }
       }, 300);
     };
+    // ========== 新增：首帧同步设定画布尺寸 ==========
+    // 原来 resize() 内部有 300ms 防抖，导致首屏前 300ms 画布缓冲区仍是
+    // 默认的 300x150，粒子全部画在小角外面 —— 手机上表现为整屏空白。
+    const applySize = () => {
+      W = window.innerWidth;
+      H = window.innerHeight;
+      cv.width = Math.max(1, Math.round(W * dpr));
+      cv.height = Math.max(1, Math.round(H * dpr));
+      cv.style.width = W + 'px';
+      cv.style.height = H + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    applySize();
     resize();
     window.addEventListener('resize', resize);
+    // 新增：横竖屏切换时立即重设尺寸（不等防抖）
+    const onOrient = () => {
+      applySize();
+      setTimeout(applySize, 200);
+      setTimeout(applySize, 600);
+    };
+    window.addEventListener('orientationchange', onOrient);
 
     S.current.nextBg = performance.now() + 300;
     const ease = t => 1 - Math.pow(1-t, 3);
@@ -821,6 +872,33 @@ export default function DownloadPage() {
         el.style.zIndex=''; 
       }, 2100);
       flyInTimers.current.push(t);
+    };
+
+    // ==================== 新增：诊断变量与内容强制显形（与 Canvas 解耦） ====================
+    let errCount = 0;
+    const diag = { w: 0, h: 0, dpr: dpr, frames: 0, errors: 0, hidden: -1, ticks: 0, revealed: false, lastError: '' };
+    if (typeof window !== 'undefined') window.__nyDiag = diag;
+
+    // 元凶修复：页面所有内容（标题/卡片/倒计时/资源/页脚）都带 data-fw，而 CSS 里
+    // [data-fw]{opacity:0}，原本只有粒子飞到位触发 flyIn 才会显形。
+    // 一旦 Canvas 初始化失败、渲染帧抛错、或触摸判定未命中，整页就永远停在一片黑。
+    // 这里提供与烟花完全无关的兜底显形通道。
+    const revealAll = (reason) => {
+      if (revealedRef.current) return;
+      revealedRef.current = true;
+      diag.revealed = true;
+      const root = rootRef.current;
+      if (root) root.setAttribute('data-reveal', '1');
+      const list = Array.from(contentRef.current ? contentRef.current.querySelectorAll('[data-fw]') : []);
+      list.forEach((el, i) => {
+        const d = (i * 0.06).toFixed(2);
+        el.style.transition = 'opacity .8s ease ' + d + 's, transform .8s ease ' + d + 's';
+        el.style.opacity = '1';
+        el.style.transform = 'none';
+        el.style.pointerEvents = 'auto';
+      });
+      console.warn('[烟花] 内容已强制显形，原因:', reason, '元素数:', list.length);
+      try { clearInterval(watchdog); } catch (e) {}
     };
 
     // ==================== 修复：BLESS 改字后烟花消失的核心修复 ====================
@@ -1051,6 +1129,25 @@ export default function DownloadPage() {
       midnightTimers.current = timers;
     };
 
+    // ========== 新增：看门狗——不再依赖用户点击，也允许入场动画失败 ========== 
+    let watchTicks = 0;
+    const watchdog = setInterval(() => {
+      watchTicks++;
+      diag.ticks = watchTicks;
+      diag.w = W; diag.h = H;
+      const list = Array.from(contentRef.current ? contentRef.current.querySelectorAll('[data-fw]') : []);
+      const hidden = list.filter(el => getComputedStyle(el).opacity === '0');
+      diag.hidden = hidden.length;
+      if (!list.length) return;
+      if (!hidden.length) { clearInterval(watchdog); return; }
+      if (watchTicks === 4) {
+        console.warn('[烟花] 4 秒仍未入场，自动触发一次烟花入场');
+        try { triggerEntry(W / 2, H * 0.42, true); } catch (e) { console.warn('[烟花] 自动入场失败:', e); }
+        setClicked(true);
+      }
+      if (watchTicks >= 9) revealAll('watchdog-timeout');
+    }, 1000);
+
     S.current.spawnText = t => spawnTextBase(t, false);
     S.current.spawnCount = n => spawnTextBase(n, true);
     S.current.spawnMidnight = spawnMidnight;
@@ -1078,7 +1175,8 @@ export default function DownloadPage() {
           const dt = Date.now() - startTime;
           
           // 位移小于 10px 且时间小于 300ms 才算点击
-          if (dx < 10 && dy < 10 && dt < 300) {
+          // 修复：iOS Safari 上轻点位移/时长抖动较大，阈值过严会完全点不出来
+          if (dx < 14 && dy < 14 && dt < 600) {
             audio();
             const r = cv.getBoundingClientRect();
             const x = upEvent.clientX - r.left;
@@ -1118,9 +1216,13 @@ export default function DownloadPage() {
     let raf = 0;
     let stop = false;
     let last = performance.now();
+    // 新增：切回前台重置时间基准，避免 dt 突跳让粒子瞬移/闪烁
+    const onVis = () => { if (!document.hidden) last = performance.now(); };
+    document.addEventListener('visibilitychange', onVis);
 
     const loop = (now) => {
       if (stop) return;
+      try {
       
       const dt = Math.min(0.05, (now-last)/1000);
       last = now;
@@ -1519,6 +1621,15 @@ export default function DownloadPage() {
 
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
+      diag.frames++;
+      } catch (err) {
+        // 新增：单帧报错不再让整条 rAF 链断裂（原来一帧抛错 = 全屏永久空白）
+        errCount++;
+        diag.errors = errCount;
+        diag.lastError = String((err && err.message) || err);
+        if (errCount <= 2) console.warn('[烟花] 渲染帧异常，已跳过该帧:', err);
+        if (errCount === 3) revealAll('render-error');
+      }
       raf = requestAnimationFrame(loop);
     };
 
@@ -1528,6 +1639,12 @@ export default function DownloadPage() {
       stop = true;
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', resize);
+      // 新增：清理看门狗 / 转屏 / 可见性监听与诊断对象
+      clearInterval(watchdog);
+      window.removeEventListener('orientationchange', onOrient);
+      document.removeEventListener('visibilitychange', onVis);
+      if (revealedRef.current) rootRef.current && rootRef.current.removeAttribute('data-reveal');
+      try { delete window.__nyDiag; } catch (e) {}
       window.removeEventListener('pointerdown', onDown);
       S.current.ready = false;
       S.current.spawnText = null;
@@ -1543,7 +1660,7 @@ export default function DownloadPage() {
   return (
     <>
       <style>{`
-        .ny-root{position:relative;min-height:100vh;min-height:100dvh;overflow-x:hidden;background:radial-gradient(circle at 20% 10%,rgba(55,95,220,.38),transparent 45%),radial-gradient(circle at 80% 20%,rgba(170,80,255,.32),transparent 45%),linear-gradient(180deg,#050716 0%,#0a1030 45%,#150b2e 100%);touch-action:manipulation;color:#fff}
+        .ny-root{position:relative;min-height:100vh;min-height:100dvh;overflow-x:hidden;background:radial-gradient(circle at 20% 10%,rgba(55,95,220,.38),transparent 45%),radial-gradient(circle at 80% 20%,rgba(170,80,255,.32),transparent 45%),linear-gradient(180deg,#050716 0%,#0a1030 45%,#150b2e 100%);touch-action:pan-y;color:#fff}
         .ny-root .glass{background:linear-gradient(135deg, rgba(255,255,255,.08), rgba(255,255,255,.02)) !important;backdrop-filter:blur(8px) saturate(150%) !important;-webkit-backdrop-filter:blur(8px) saturate(150%) !important;border:1px solid rgba(255,255,255,.16) !important;box-shadow:inset 0 1px 0 rgba(255,255,255,.16), 0 4px 16px rgba(0,0,0,.12) !important}
         .ny-canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
         .ny-stars{position:fixed;inset:0;z-index:1;pointer-events:none;background-image:radial-gradient(1.5px 1.5px at 12% 18%,rgba(255,255,255,.85) 50%,transparent 51%),radial-gradient(1.2px 1.2px at 28% 42%,rgba(255,240,200,.75) 50%,transparent 51%),radial-gradient(1.6px 1.6px at 46% 14%,rgba(190,220,255,.8) 50%,transparent 51%),radial-gradient(1.2px 1.2px at 64% 32%,rgba(255,255,255,.7) 50%,transparent 51%),radial-gradient(1.4px 1.4px at 78% 20%,rgba(255,215,150,.75) 50%,transparent 51%);opacity:.8}
@@ -1553,6 +1670,7 @@ export default function DownloadPage() {
         @keyframes nyA{0%{transform:translate3d(0,0,0) scale(1)}50%{transform:translate3d(4vw,-3vh,0) scale(1.12)}100%{transform:translate3d(-3vw,4vh,0) scale(.96)}}
         .ny-content{position:relative;z-index:5;max-width:1000px;margin:0 auto;padding:26px 20px 90px}
         [data-fw]{opacity:0;pointer-events:none}
+        .ny-root[data-reveal="1"] [data-fw]{opacity:1 !important;transform:none !important;pointer-events:auto !important}
         .ny-hint{position:fixed;inset:0;z-index:4;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;pointer-events:none;transition:opacity .5s ease}
         .ny-title{font-size:clamp(2rem,6.4vw,4rem);line-height:1.15;margin-top:18px;background:linear-gradient(100deg,#FFE8A3,#FFB7C5,#7CC4FF,#FFD700);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:nyT 6s linear infinite}
         @keyframes nyT{0%{background-position:0% 50%}100%{background-position:300% 50%}}
@@ -1591,7 +1709,7 @@ export default function DownloadPage() {
         }
       `}</style>
 
-      <div className="ny-root" onClick={() => !startedRef.current && startPreview()}>
+      <div ref={rootRef} className="ny-root" onClick={() => !startedRef.current && startPreview()}>
         <canvas ref={canvasRef} className="ny-canvas" />
         <div className="ny-stars" />
         <div className="ny-aurora ny-aurora-1" />
@@ -1651,7 +1769,7 @@ export default function DownloadPage() {
                 🎇 预览跨年时刻
               </button>
               {!celebrating && (
-                <button className="ny-btn ny-btn-ghost" onClick={(e) => { e.stopPropagation(); if (!S.current.spawnText) { console.warn('[祝福] spawnText 未就绪'); return; } const w = BLESS[Math.floor(Math.random()*BLESS.length)]; console.log('[祝福] 触发:', w, 'fontsReady:', fontsReady); S.current.spawnText(w); }}>
+                <button className="ny-btn ny-btn-ghost" onClick={(e) => { e.stopPropagation(); if (!S.current.spawnText) { console.warn('[祝福] spawnText 未就绪：Canvas useEffect 初始化失败或被中断'); return; } const w = BLESS[Math.floor(Math.random()*BLESS.length)]; console.log('[祝福] 触发:', w, 'fontsReady:', fontsReady); S.current.spawnText(w); }}>
                   💫 放一句祝福
                 </button>
               )}
