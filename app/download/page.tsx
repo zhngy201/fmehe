@@ -18,10 +18,10 @@ const LUCKY = [
 // 修复 #8：缓存上限，避免长期运行 Map 无限增长
 const tpc = new Map();
 const tic = new Map();
-const isMobileDevice = () => window.innerWidth < 640 || /Android|iPhone|iPad/i.test(navigator.userAgent);
-const CACHE_MAX = isMobileDevice() ? 40 : 80;
+const isMobileDevice = () => typeof window !== 'undefined' && (window.innerWidth < 640 || /Android|iPhone|iPad/i.test(navigator.userAgent));
+const CACHE_MAX = 80;  // 构建时先给默认值，运行时再判断
 function cacheSet(map, key, val) {
-  if (map.size >= CACHE_MAX) {
+  if (map.size >= getCacheMax()) {
     const k = map.keys().next().value;
     if (k !== undefined) map.delete(k);
   }
