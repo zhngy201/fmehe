@@ -961,7 +961,7 @@ export default function DownloadPage() {
         x:cx, y:cy, color:'#FFB7C5', bornAt:performance.now(), life:1.6, maxR:Math.max(W,H)*0.45
       }), 180);
 
-      const cfCount = mobile ? 100 : 200;
+      const cfCount = mobile ? 60 : 200;
       for (let i=0; i<cfCount; i++) {
         S.current.confetti.push({
           x: Math.random()*W,
