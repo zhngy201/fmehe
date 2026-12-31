@@ -1,3 +1,4 @@
+
 'use client';
 // @ts-nocheck
 import { useEffect, useRef, useState } from 'react';
@@ -39,6 +40,10 @@ const buffers = { boom: [], rise: [], tick: [], bell: [] };
 let soundsLoaded = false;
 let loadingSounds = false;
 let noiseBufCache = null;
+// 修复：字体就绪标志。首屏 CJK 网络字体未加载完时，fillText 画出的是空/回退字形，
+// 采样会得到空数组；若此时把空结果写入缓存，之后字体加载好了也永远命中坏缓存，
+// 祝福语文字层就再也出不来 —— 这正是"改了兜底、祝福烟花还是没有"的真凶。
+let fontsReady = false;
 // ========== 修复：追踪 active 音频源，避免 cleanup 时异常 ==========
 let activeSources = new Set();
 
@@ -297,7 +302,8 @@ function textImages(text, w, h, cx, cy, cd, dpr = 1) {
   gc.fillText(text,cx,cy); gc.fillText(text,cx,cy);
 
   const r = { sharp: sh, glow: gl };
-  cacheSet(tic, k, r);
+  // 修复：字体未就绪时不缓存文字图，避免空白字形被永久缓存。
+  if (fontsReady) cacheSet(tic, k, r);
   return r;
 }
 
@@ -348,7 +354,11 @@ function textPoints(text, w, h, cx, cy, cd) {
     console.warn('[textPoints] 采样为 0:', text, 'fs:', fs, 'canvas:', sw, 'x', sh2);
   }
   
-  cacheSet(tpc, k, pts);
+  // 修复：字体未就绪或采样为空时不写缓存，让字体就绪后可重新采样，
+  // 避免首屏的空字形采样被永久缓存。
+  if (fontsReady && pts.length > 0) {
+    cacheSet(tpc, k, pts);
+  }
   return pts;
 }
 
@@ -391,6 +401,20 @@ export default function DownloadPage() {
     : now0.getFullYear() + 1;
 
     useEffect(() => {
+    // 修复：预热中文字体，就绪后置 fontsReady 并清掉此前的空采样缓存。
+    if (typeof document !== 'undefined' && document.fonts && document.fonts.load) {
+      Promise.all([
+        document.fonts.load('900 100px "PingFang SC"'),
+        document.fonts.load('900 100px "Microsoft YaHei"'),
+        document.fonts.load('900 100px "Noto Sans SC"'),
+      ]).then(() => {
+        fontsReady = true;
+        tpc.clear();
+        tic.clear();
+      }).catch(() => { fontsReady = true; });
+    } else {
+      fontsReady = true;
+    }
     // 手机端：延迟 3 秒加载声音，避免页面加载时被 iOS Safari 拦截
     const timer = setTimeout(() => {
       if (document.visibilityState === 'visible') {
@@ -1627,7 +1651,7 @@ export default function DownloadPage() {
                 🎇 预览跨年时刻
               </button>
               {!celebrating && (
-                <button className="ny-btn ny-btn-ghost" onClick={(e) => { e.stopPropagation(); S.current.spawnText?.(BLESS[Math.floor(Math.random()*BLESS.length)]); }}>
+                <button className="ny-btn ny-btn-ghost" onClick={(e) => { e.stopPropagation(); if (!S.current.spawnText) { console.warn('[祝福] spawnText 未就绪'); return; } const w = BLESS[Math.floor(Math.random()*BLESS.length)]; console.log('[祝福] 触发:', w, 'fontsReady:', fontsReady); S.current.spawnText(w); }}>
                   💫 放一句祝福
                 </button>
               )}
