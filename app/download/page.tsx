@@ -19,7 +19,9 @@ const LUCKY = [
 const tpc = new Map();
 const tic = new Map();
 const isMobileDevice = () => typeof window !== 'undefined' && (window.innerWidth < 640 || /Android|iPhone|iPad/i.test(navigator.userAgent));
-const CACHE_MAX = 80;  // 构建时先给默认值，运行时再判断
+function getCacheMax() {
+  return isMobileDevice() ? 40 : 80;
+}
 function cacheSet(map, key, val) {
   if (map.size >= getCacheMax()) {
     const k = map.keys().next().value;
@@ -498,14 +500,14 @@ export default function DownloadPage() {
     let lastR = -1;
 
     // ========== 修复：1月1日当天打开，直接触发庆祝，但继续显示到明年元旦的倒计时 ==========
-    const initNow = new Date();
+        const initNow = new Date();
     if (initNow.getMonth() === 0 && initNow.getDate() === 1) {
       triggeredRef.current = true;
-      // 延迟一点，等 canvas 初始化完成
       setTimeout(() => {
         enterMidnight(`🎊 ${newYearNum} 新年快乐！`);
       }, 100);
-      target = getTarget(); // 重置为明年元旦
+      // 倒计时目标改为明年元旦（当前年份 + 1）
+      target = new Date(initNow.getFullYear() + 1, 0, 1, 0, 0, 0);
     }
 
     const tick = () => {
