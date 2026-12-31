@@ -1525,7 +1525,7 @@ export default function DownloadPage() {
 
         {!clicked && (
           <div className="ny-hint">
-            <div style={{fontSize:'46px'}} className="ny-pulse}>🎆</div>
+            <div style={{fontSize:'46px'}} className="ny-pulse">🎆</div>
             <div style={{fontSize:'15px',letterSpacing:'3px',color:'rgba(255,232,163,.8)'}}>
               点击任意处，开启新年烟花
             </div>
