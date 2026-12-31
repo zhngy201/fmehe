@@ -18,7 +18,8 @@ const LUCKY = [
 // 修复 #8：缓存上限，避免长期运行 Map 无限增长
 const tpc = new Map();
 const tic = new Map();
-const CACHE_MAX = 80;
+const isMobileDevice = () => window.innerWidth < 640 || /Android|iPhone|iPad/i.test(navigator.userAgent);
+const CACHE_MAX = isMobileDevice() ? 40 : 80;
 function cacheSet(map, key, val) {
   if (map.size >= CACHE_MAX) {
     const k = map.keys().next().value;
@@ -387,14 +388,23 @@ export default function DownloadPage() {
     ? now0.getFullYear()
     : now0.getFullYear() + 1;
 
-  useEffect(() => {
-    loadSounds();
+    useEffect(() => {
+    // 手机端：延迟 3 秒加载声音，避免页面加载时被 iOS Safari 拦截
+    const timer = setTimeout(() => {
+      if (document.visibilityState === 'visible') {
+        loadSounds();
+      }
+    }, isMobileDevice() ? 3000 : 0);
+    
     const ctl = new AbortController();
     fetch('/api/apps', { signal: ctl.signal })
       .then(r => r.json())
       .then(d => { if (Array.isArray(d)) setApps(d); })
       .catch(() => {});
-    return () => ctl.abort();
+    return () => {
+      clearTimeout(timer);
+      ctl.abort();
+    };
   }, []);
 
   useEffect(() => { soundRef.current = soundOn; }, [soundOn]);
@@ -617,18 +627,24 @@ export default function DownloadPage() {
     let H = window.innerHeight;
 
     // 修复：resize 不清空粒子，但清空进行中的文字烟花避免位置错乱
+    let resizeTimer = null;
     const resize = () => {
-      W = window.innerWidth;
-      H = window.innerHeight;
-      cv.width = W * dpr;
-      cv.height = H * dpr;
-      cv.style.width = W + 'px';
-      cv.style.height = H + 'px';
-      ctx.setTransform(dpr,0,0,dpr,0,0);
-      tpc.clear();
-      tic.clear();
-      // 修复：清空进行中的文字烟花，避免 resize 后位置错乱
-      S.current.textFw.length = 0;
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        W = window.innerWidth;
+        H = window.innerHeight;
+        cv.width = W * dpr;
+        cv.height = H * dpr;
+        cv.style.width = W + 'px';
+        cv.style.height = H + 'px';
+        ctx.setTransform(dpr,0,0,dpr,0,0);
+        // 手机端：不清空进行中的烟花，避免滚动时消失
+        if (!isMobileDevice()) {
+          tpc.clear();
+          tic.clear();
+          S.current.textFw.length = 0;
+        }
+      }, 300);
     };
     resize();
     window.addEventListener('resize', resize);
@@ -787,11 +803,14 @@ export default function DownloadPage() {
       const cy = isCd ? H*0.36 : H*(0.18+Math.random()*0.14);
       let pts = textPoints(text, W, H, cx, cy, isCd);
       
-      // ========== 核心修复：采样失败/点太少时，用随机点兜底 ==========
-      const minPts = isCd ? 30 : 80;
+    // ========== 核心修复：采样失败/点太少时，用随机点兜底 ==========
+      const mobile = isMobileDevice();
+      const minPts = isCd ? (mobile ? 20 : 30) : (mobile ? 50 : 80);
       if (!pts.length || pts.length < minPts) {
         console.warn('[烟花] 文字采样不足，使用随机兜底:', text, 'pts:', pts.length);
-        const fallbackCount = isCd ? 120 : 260;
+        const fallbackCount = isCd 
+          ? (mobile ? 80 : 120) 
+          : (mobile ? 140 : 260);
         pts = [];
         const spreadX = isCd ? W*0.25 : W*0.35;
         const spreadY = isCd ? H*0.12 : H*0.18;
@@ -964,12 +983,17 @@ export default function DownloadPage() {
       midnightTimers.current = [];
       const timers = [];
 
-      const salvo = [
-        [0.2,'willow',0],   [0.5,'peony',60],   [0.8,'willow',120],
-        [0.35,'chrys',180], [0.65,'heart',260], [0.5,'ring',340],
-        [0.15,'peony',420], [0.85,'chrys',480], [0.3,'heart',560],
-        [0.7,'willow',640], [0.5,'chrys',720],  [0.25,'ring',800],
-      ];
+            const salvo = isMobileDevice()
+        ? [
+            [0.2,'willow',0], [0.5,'peony',60], [0.8,'willow',120],
+            [0.65,'heart',260], [0.5,'chrys',420]
+          ]
+        : [
+            [0.2,'willow',0],   [0.5,'peony',60],   [0.8,'willow',120],
+            [0.35,'chrys',180], [0.65,'heart',260], [0.5,'ring',340],
+            [0.15,'peony',420], [0.85,'chrys',480], [0.3,'heart',560],
+            [0.7,'willow',640], [0.5,'chrys',720],  [0.25,'ring',800],
+          ];
       salvo.forEach(([px, kind, dl]) => {
         timers.push(setTimeout(() => {
           const sx = W*px;
@@ -1011,9 +1035,43 @@ export default function DownloadPage() {
       triggerEntry(W / 2, H * 0.42, true);
     }
 
-    const onDown = (e) => {
+      const onDown = (e) => {
       const target = e.target;
       if (target && target.closest && target.closest('button, a')) return;
+      
+      // 手机端：触摸时只在"轻点"时触发，滑动不触发
+      if (e.pointerType === 'touch') {
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const startTime = Date.now();
+        
+        const onUp = (upEvent) => {
+          window.removeEventListener('pointerup', onUp);
+          const dx = Math.abs(upEvent.clientX - startX);
+          const dy = Math.abs(upEvent.clientY - startY);
+          const dt = Date.now() - startTime;
+          
+          // 位移小于 10px 且时间小于 300ms 才算点击
+          if (dx < 10 && dy < 10 && dt < 300) {
+            audio();
+            const r = cv.getBoundingClientRect();
+            const x = upEvent.clientX - r.left;
+            const y = upEvent.clientY - r.top;
+            
+            if (!startedRef.current) {
+              setClicked(true);
+              triggerEntry(x, y);
+            } else if (previewRef.current) {
+              S.current.bursts.push(...mkMain(x, y));
+              S.current.flashes.push({ x, y, color:'#FFF', bornAt:performance.now(), life:0.4, size:70 });
+            }
+          }
+        };
+        window.addEventListener('pointerup', onUp);
+        return;
+      }
+      
+      // 鼠标/触控笔：直接触发
       audio();
       const r = cv.getBoundingClientRect();
       const x = e.clientX - r.left;
